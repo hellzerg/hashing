@@ -273,34 +273,77 @@ namespace Hashing
         {
             int scale = DeviceDpi;
             Func<int, int> s = value => (int)Math.Round(value * scale / 96.0);
-            int width = s(620);
+            Rectangle workArea = Screen.FromControl(this).WorkingArea;
+
             int margin = s(18);
-            int cardWidth = width - margin * 2;
+            int contentLeft = s(_hasIcon ? 72 : 20);
+            int contentRight = s(20);
+            int top = s(_caption.Length > 0 ? 48 : 22);
+            int buttonHeight = s(32);
+            int buttonTopGap = s(12);
+            int cardBottomPadding = s(14);
+            int buttonGap = s(8);
             int iconSize = s(40);
             int iconRowHeight = s(48);
-            int contentLeft = s(_hasIcon ? 72 : 20);
-            int contentWidth = cardWidth - contentLeft - s(20);
-            int top = s(_caption.Length > 0 ? 48 : 22);
-            Rectangle workArea = Screen.FromControl(this).WorkingArea;
-            int maxMessageHeight = Math.Max(s(100), Math.Min(s(430), workArea.Height - s(172)));
+
+            // Size the dialog to the message and its buttons, while keeping it inside
+            // the usable area of the monitor. Long messages wrap instead of forcing
+            // an excessively wide window.
+            int maxFormWidth = Math.Max(s(280), Math.Min(s(880), workArea.Width - s(48)));
+            int minFormWidth = Math.Min(s(440), maxFormWidth);
+            int maxContentWidth = Math.Max(s(1), maxFormWidth - (margin * 2) - contentLeft - contentRight);
+            int desiredMessageWidth = Math.Min(maxContentWidth, Math.Max(s(320), GetLongestMessageLineWidth() + s(8)));
+
+            int buttonRowWidth = s(40);
+            foreach (ModernButton button in _actionButtons)
+            {
+                Size buttonText = Fluent.MeasureText(button.Text, button.Font, Size.Empty,
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                buttonRowWidth += Math.Max(s(80), buttonText.Width + s(20));
+                buttonRowWidth += buttonGap;
+            }
+            if (_actionButtons.Count > 0)
+                buttonRowWidth -= buttonGap;
+
+            int desiredWidth = Math.Max(minFormWidth,
+                Math.Max(desiredMessageWidth + contentLeft + contentRight + (margin * 2),
+                    buttonRowWidth + (margin * 2)));
+
+            if (_heading.Visible)
+            {
+                Size headingSize = Fluent.MeasureText(_caption, _heading.Font, Size.Empty,
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                desiredWidth = Math.Max(desiredWidth, headingSize.Width + s(40) + (margin * 2));
+            }
+
+            int width = Math.Min(desiredWidth, maxFormWidth);
+            int cardWidth = width - margin * 2;
+            int contentWidth = Math.Max(s(1), cardWidth - contentLeft - contentRight);
+
+            // Use as much vertical space as the monitor reasonably allows. The
+            // viewport only scrolls for messages that cannot fit on the screen.
+            int availableMessageHeight = workArea.Height - s(48) - (margin * 2) - top -
+                                         buttonTopGap - buttonHeight - cardBottomPadding;
+            int maxMessageHeight = Math.Max(s(80), Math.Min(s(720), availableMessageHeight));
+
             TextFormatFlags measureFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
-            Size measured = Fluent.MeasureText(_message, _messageLabel.Font, new Size(contentWidth, int.MaxValue), measureFlags);
+            Size measured = Fluent.MeasureText(_message, _messageLabel.Font,
+                new Size(contentWidth, int.MaxValue), measureFlags);
             int textHeight = Math.Max(s(24), measured.Height + s(4));
             int contentHeight = Math.Max(textHeight, _hasIcon ? iconRowHeight : s(24));
+
             bool needsVerticalScroll = contentHeight > maxMessageHeight;
             int scrollWidth = Math.Max(s(17), SystemInformation.VerticalScrollBarWidth);
             int messageWidth = needsVerticalScroll ? Math.Max(s(1), contentWidth - scrollWidth) : contentWidth;
             if (needsVerticalScroll)
             {
-                measured = Fluent.MeasureText(_message, _messageLabel.Font, new Size(messageWidth, int.MaxValue), measureFlags);
+                measured = Fluent.MeasureText(_message, _messageLabel.Font,
+                    new Size(messageWidth, int.MaxValue), measureFlags);
                 textHeight = Math.Max(s(24), measured.Height + s(4));
                 contentHeight = Math.Max(textHeight, _hasIcon ? iconRowHeight : s(24));
             }
 
             int viewportHeight = Math.Min(contentHeight, maxMessageHeight);
-            int buttonHeight = s(32);
-            int buttonTopGap = s(12);
-            int cardBottomPadding = s(14);
             int cardHeight = top + viewportHeight + buttonTopGap + buttonHeight + cardBottomPadding;
 
             ClientSize = new Size(width, margin + cardHeight + margin);
@@ -318,20 +361,41 @@ namespace Hashing
             if (_hasIcon)
                 _iconControl.SetBounds(s(20), bodyTop + Math.Max(0, (viewportHeight - iconSize) / 2), iconSize, iconSize);
 
-            int buttonGap = s(8);
             int x = cardWidth - s(20);
             int y = cardHeight - cardBottomPadding - buttonHeight;
             for (int i = 0; i < _actionButtons.Count; i++)
             {
                 ModernButton button = _actionButtons[i];
                 button.Padding = new Padding(s(10), 0, s(10), 0);
-                Size textSize = Fluent.MeasureText(button.Text, button.Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                Size textSize = Fluent.MeasureText(button.Text, button.Font, Size.Empty,
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 int buttonWidth = Math.Max(s(80), textSize.Width + s(20));
                 x -= buttonWidth;
                 button.SetBounds(x, y, buttonWidth, buttonHeight);
                 button.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
                 x -= buttonGap;
             }
+        }
+
+        int GetLongestMessageLineWidth()
+        {
+            if (string.IsNullOrEmpty(_message))
+                return 0;
+
+            int longest = 0;
+            string normalized = _message.Replace("\r\n", "\n").Replace('\r', '\n');
+            string[] lines = normalized.Split('\n');
+            foreach (string line in lines)
+            {
+                if (line.Length == 0)
+                    continue;
+
+                Size measured = Fluent.MeasureText(line, _messageLabel.Font, Size.Empty,
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                longest = Math.Max(longest, measured.Width);
+            }
+
+            return longest;
         }
 
         protected override void OnKeyDown(KeyEventArgs e)

@@ -50,6 +50,8 @@
             this.itemSHA32 = new System.Windows.Forms.ToolStripMenuItem();
             this.itemSHA33 = new System.Windows.Forms.ToolStripMenuItem();
             this.itemSHA35 = new System.Windows.Forms.ToolStripMenuItem();
+            this.itemXXHash3 = new System.Windows.Forms.ToolStripMenuItem();
+            this.itemDropboxContentHash = new System.Windows.Forms.ToolStripMenuItem();
             this.toolStripSeparator3 = new System.Windows.Forms.ToolStripSeparator();
             this.clearToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.topPanel = new Hashing.Card();
@@ -121,7 +123,7 @@
             this.toolStripMenuItem4.Image = ((System.Drawing.Image)(resources.GetObject("toolStripMenuItem4.Image")));
             this.toolStripMenuItem4.Name = "toolStripMenuItem4";
             this.toolStripMenuItem4.Size = new System.Drawing.Size(251, 26);
-            this.toolStripMenuItem4.Text = "Show file";
+            this.toolStripMenuItem4.Text = "Find file in Explorer";
             this.toolStripMenuItem4.Click += new System.EventHandler(this.toolStripMenuItem4_Click);
             // 
             // removeToolStripMenuItem
@@ -189,7 +191,9 @@
             this.toolStripSeparator6,
             this.itemSHA32,
             this.itemSHA33,
-            this.itemSHA35});
+            this.itemSHA35,
+            this.itemXXHash3,
+            this.itemDropboxContentHash});
             this.toolStripMenuItem5.ForeColor = System.Drawing.Color.White;
             this.toolStripMenuItem5.Image = ((System.Drawing.Image)(resources.GetObject("toolStripMenuItem5.Image")));
             this.toolStripMenuItem5.Name = "toolStripMenuItem5";
@@ -296,6 +300,26 @@
             this.itemSHA35.Tag = "sha35";
             this.itemSHA35.Text = "SHA3-512";
             // 
+            // itemXXHash3
+            // 
+            this.itemXXHash3.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(20)))), ((int)(((byte)(20)))));
+            this.itemXXHash3.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.itemXXHash3.ForeColor = System.Drawing.Color.White;
+            this.itemXXHash3.Name = "itemXXHash3";
+            this.itemXXHash3.Size = new System.Drawing.Size(180, 24);
+            this.itemXXHash3.Tag = "xxhash3";
+            this.itemXXHash3.Text = "xxHash3";
+            // 
+            // 
+            // itemDropboxContentHash
+            // 
+            this.itemDropboxContentHash.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(20)))), ((int)(((byte)(20)))));
+            this.itemDropboxContentHash.DisplayStyle = System.Windows.Forms.ToolStripItemDisplayStyle.Text;
+            this.itemDropboxContentHash.ForeColor = System.Drawing.Color.White;
+            this.itemDropboxContentHash.Name = "itemDropboxContentHash";
+            this.itemDropboxContentHash.Size = new System.Drawing.Size(220, 24);
+            this.itemDropboxContentHash.Tag = "dropboxcontenthash";
+            this.itemDropboxContentHash.Text = "Dropbox Content Hash";
             // toolStripSeparator3
             // 
             this.toolStripSeparator3.Name = "toolStripSeparator3";
@@ -677,6 +701,8 @@
         private System.Windows.Forms.ToolStripMenuItem itemSHA32;
         private System.Windows.Forms.ToolStripMenuItem itemSHA33;
         private System.Windows.Forms.ToolStripMenuItem itemSHA35;
+        private System.Windows.Forms.ToolStripMenuItem itemXXHash3;
+        private System.Windows.Forms.ToolStripMenuItem itemDropboxContentHash;
         private System.Windows.Forms.PictureBox pictureBox2;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator4;
         private System.Windows.Forms.ToolStripSeparator toolStripSeparator5;

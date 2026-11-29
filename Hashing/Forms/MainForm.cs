@@ -8,7 +8,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,9 +47,11 @@ namespace Hashing
         long _totalSize;
         Stopwatch _timer;
         int _fileCounter;
+        int _lastIgnoredItemCount;
 
         readonly bool _calculateFilesOnOpen;
         readonly bool _enableShellRequestServer;
+        bool _updateCheckRunning;
         readonly Queue<string[]> _pendingShellRequests = new Queue<string[]>();
         bool _processingInput;
         ShellRequestServer _shellRequestServer;
@@ -66,16 +67,6 @@ namespace Hashing
         // used for cancelling hashing procedure
         CancellationTokenSource tokenSource;
 
-        readonly string _latestVersionLink = "https://raw.githubusercontent.com/hellzerg/hashing/master/version.txt";
-
-        string _noNewVersionMessage = "You already have the latest version!";
-        string _betaVersionMessage = "You are using an experimental version!";
-
-        private string NewVersionMessage(string latestVersion)
-        {
-            return Options.TranslationList["newVersion"].ToString().Replace("{LATEST}", latestVersion).Replace("{CURRENT}", Program.GetCurrentVersionToString());
-        }
-
         public MainForm(string[] files) : this(files, false, false)
         {
         }
@@ -85,6 +76,7 @@ namespace Hashing
             _calculateFilesOnOpen = calculateFilesOnOpen;
             _enableShellRequestServer = enableShellRequestServer;
             InitializeComponent();
+            copyToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+C";
             _btnTools = new ModernButton
             {
                 Name = "btnTools",
@@ -180,15 +172,24 @@ namespace Hashing
             trayIcon.Visible = false;
         }
 
-        private void MainForm_Shown(object sender, EventArgs e)
+        private async void MainForm_Shown(object sender, EventArgs e)
         {
-            if (Options.StartupWarnings.Count == 0)
-                return;
+            if (Options.StartupWarnings.Count > 0)
+            {
+                string[] warnings = Options.StartupWarnings.ToArray();
+                Options.StartupWarnings.Clear();
+                foreach (string warning in warnings)
+                    FluentMessageBox.Show(this, warning, "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
 
-            string[] warnings = Options.StartupWarnings.ToArray();
-            Options.StartupWarnings.Clear();
-            foreach (string warning in warnings)
-                FluentMessageBox.Show(this, warning, "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            // Let the window settle, then wait for any initial Explorer/file operation
+            // to finish so the update prompt never interrupts hashing or verification.
+            await Task.Delay(1200);
+            while (!IsDisposed && !Disposing && (_processingInput || tokenSource != null))
+                await Task.Delay(500);
+
+            if (!IsDisposed && !Disposing && Visible)
+                await CheckForUpdateAsync(false);
         }
 
         private void StartShellRequestServer()
@@ -281,6 +282,8 @@ namespace Hashing
             itemSHA32.Click += HashClickFromMenu;
             itemSHA33.Click += HashClickFromMenu;
             itemSHA35.Click += HashClickFromMenu;
+            itemXXHash3.Click += HashClickFromMenu;
+            itemDropboxContentHash.Click += HashClickFromMenu;
         }
 
         private void HashClickFromMenu(object sender, EventArgs e)
@@ -303,6 +306,8 @@ namespace Hashing
                 case "sha32": enabled = hashes.SHA3_256 = !hashes.SHA3_256; break;
                 case "sha33": enabled = hashes.SHA3_384 = !hashes.SHA3_384; break;
                 case "sha35": enabled = hashes.SHA3_512 = !hashes.SHA3_512; break;
+                case "xxhash3": enabled = hashes.XXHash3 = !hashes.XXHash3; break;
+                case "dropboxcontenthash": enabled = hashes.DropboxContentHash = !hashes.DropboxContentHash; break;
                 default: return;
             }
 
@@ -326,6 +331,8 @@ namespace Hashing
             itemSHA32.ForeColor = hashes.SHA3_256 ? Fluent.AccentText : Fluent.Text;
             itemSHA33.ForeColor = hashes.SHA3_384 ? Fluent.AccentText : Fluent.Text;
             itemSHA35.ForeColor = hashes.SHA3_512 ? Fluent.AccentText : Fluent.Text;
+            itemXXHash3.ForeColor = hashes.XXHash3 ? Fluent.AccentText : Fluent.Text;
+            itemDropboxContentHash.ForeColor = hashes.DropboxContentHash ? Fluent.AccentText : Fluent.Text;
         }
 
         internal void Translate(bool skipFull = false)
@@ -333,9 +340,6 @@ namespace Hashing
             if (!skipFull)
             {
                 Dictionary<string, string> translationList = Options.TranslationList.ToObject<Dictionary<string, string>>();
-                _noNewVersionMessage = Options.TranslationList["noNewVersion"];
-                _betaVersionMessage = Options.TranslationList["betaVersion"];
-
                 restoreToolStripMenuItem.Text = Options.TranslationList["restoreToolStripMenuItem"];
                 exitToolStripMenuItem.Text = Options.TranslationList["exitToolStripMenuItem"];
                 copyToolStripMenuItem.Text = Options.TranslationList["copyToolStripMenuItem"];
@@ -373,89 +377,146 @@ namespace Hashing
             ReCalculateSums();
         }
 
-        private string NewDownloadLink(string latestVersion)
+        private string NewVersionMessage(string latestVersion)
         {
-            return string.Format("https://github.com/hellzerg/hashing/releases/download/{0}/Hashing-{0}.exe", latestVersion);
+            return Options.TranslationList["newVersion"].ToString()
+                .Replace("{LATEST}", latestVersion)
+                .Replace("{CURRENT}", Program.GetCurrentVersionToString());
         }
 
-        private void CheckForUpdate()
+        private async Task CheckForUpdateAsync(bool showResultWhenCurrent)
         {
-            string latestVersion = string.Empty;
+            if (_updateCheckRunning || IsDisposed || Disposing)
+                return;
+
+            _updateCheckRunning = true;
             try
             {
-                using (WebClient client = new WebClient { Encoding = Encoding.UTF8 })
-                    latestVersion = client.DownloadString(_latestVersionLink).Trim();
+                string latestText = await UpdateService.GetLatestVersionAsync();
+
+                // Do not display an update dialog over a running scan or hash operation.
+                while (!IsDisposed && !Disposing && (_processingInput || tokenSource != null))
+                    await Task.Delay(500);
+
+                if (IsDisposed || Disposing)
+                    return;
+
+                Version latestVersion;
+                Version currentVersion;
+
+                if (!UpdateService.TryParseVersion(latestText, out latestVersion) ||
+                    !UpdateService.TryParseVersion(Program.GetCurrentVersionToString(), out currentVersion))
+                {
+                    if (showResultWhenCurrent && !IsDisposed)
+                        FluentMessageBox.Show(this, "The update service returned an invalid version number.",
+                            "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                int comparison = latestVersion.CompareTo(currentVersion);
+                if (comparison > 0)
+                {
+                    if (IsDisposed || Disposing)
+                        return;
+
+                    DialogResult result = FluentMessageBox.Show(this, NewVersionMessage(latestText),
+                        "Hashing", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                    if (result == DialogResult.Yes)
+                        await DownloadAndApplyUpdateAsync(latestText);
+                }
+                else if (showResultWhenCurrent && !IsDisposed)
+                {
+                    string message = comparison == 0
+                        ? Convert.ToString(Options.TranslationList["noNewVersion"])
+                        : Convert.ToString(Options.TranslationList["betaVersion"]);
+                    FluentMessageBox.Show(this, message, "Hashing",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
             }
             catch (Exception ex)
             {
-                FluentMessageBox.Show(this, ex.Message, "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                // Startup checks must never block normal use when offline or rate-limited.
+                if (showResultWhenCurrent && !IsDisposed && !Disposing)
+                    FluentMessageBox.Show(this, ex.Message, "Hashing",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
-
-            if (!string.IsNullOrEmpty(latestVersion))
+            finally
             {
-                if (float.Parse(latestVersion) > Program.GetCurrentVersion())
+                _updateCheckRunning = false;
+            }
+        }
+
+        private async Task DownloadAndApplyUpdateAsync(string latestVersion)
+        {
+            string originalTitle = Text;
+            Cursor originalCursor = Cursor;
+            bool originalEnabled = Enabled;
+            string downloadedFile = null;
+
+            try
+            {
+                UpdateService.EnsureApplicationDirectoryWritable(Application.ExecutablePath);
+
+                Enabled = false;
+                UseWaitCursor = true;
+                Text = "Hashing - " + Convert.ToString(Options.TranslationList["updateDownloading"]);
+
+                downloadedFile = await UpdateService.DownloadAndVerifyUpdateAsync(latestVersion);
+                UpdateService.StartApplyUpdate(downloadedFile, Application.ExecutablePath, Process.GetCurrentProcess().Id);
+
+                // The helper waits for this process to exit, replaces the executable
+                // with rollback support, and starts the updated application.
+                _allowExit = true;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing)
                 {
-                    if (FluentMessageBox.Show(this, NewVersionMessage(latestVersion), "Hashing", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                    // Re-enable the owner before presenting the fallback prompt.
+                    Enabled = originalEnabled;
+                    UseWaitCursor = false;
+                    Cursor = originalCursor;
+                    Text = originalTitle;
+
+                    string message = Convert.ToString(Options.TranslationList["updateFailed"])
+                        .Replace("{ERROR}", ex.Message);
+                    DialogResult result = FluentMessageBox.Show(this, message, "Hashing",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+                    if (result == DialogResult.Yes)
                     {
-                        // PATCHING PROCESS
                         try
                         {
-                            Assembly currentAssembly = Assembly.GetEntryAssembly();
-
-                            if (currentAssembly == null)
+                            Process.Start(new ProcessStartInfo(UpdateService.ReleasesPageUrl)
                             {
-                                currentAssembly = Assembly.GetCallingAssembly();
-                            }
-
-                            string appFolder = Path.GetDirectoryName(currentAssembly.Location);
-                            string appName = Path.GetFileNameWithoutExtension(currentAssembly.Location);
-                            string appExtension = Path.GetExtension(currentAssembly.Location);
-
-                            string archiveFile = Path.Combine(appFolder, "Hashing_old" + appExtension);
-                            string appFile = Path.Combine(appFolder, appName + appExtension);
-                            string tempFile = Path.Combine(appFolder, "Hashing_tmp" + appExtension);
-
-                            // DOWNLOAD NEW VERSION
-                            using (WebClient downloadClient = new WebClient())
-                            {
-                                downloadClient.DownloadFile(NewDownloadLink(latestVersion), tempFile);
-                            }
-
-                            // DELETE PREVIOUS BACK-UP
-                            if (File.Exists(archiveFile))
-                            {
-                                File.Delete(archiveFile);
-                            }
-
-                            // MAKE BACK-UP
-                            File.Move(appFile, archiveFile);
-
-                            // PATCH
-                            File.Move(tempFile, appFile);
-
-                            // BYPASS SINGLE-INSTANCE MECHANISM
-                            if (Program.MUTEX != null)
-                            {
-                                Program.MUTEX.ReleaseMutex();
-                                Program.MUTEX.Dispose();
-                                Program.MUTEX = null;
-                            }
-
-                            Application.Restart();
+                                UseShellExecute = true
+                            });
                         }
-                        catch (Exception ex)
+                        catch (Exception openError)
                         {
-                            FluentMessageBox.Show(this, ex.Message);
+                            FluentMessageBox.Show(this, openError.Message, "Hashing",
+                                MessageBoxButtons.OK, MessageBoxIcon.Error);
                         }
                     }
                 }
-                else if (float.Parse(latestVersion) == Program.GetCurrentVersion())
+            }
+            finally
+            {
+                if (!IsDisposed && !Disposing)
                 {
-                    FluentMessageBox.Show(this, _noNewVersionMessage, "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    Enabled = originalEnabled;
+                    UseWaitCursor = false;
+                    Cursor = originalCursor;
+                    Text = originalTitle;
                 }
-                else
+
+                // A successfully started helper owns the file and removes it after
+                // replacement. On a pre-launch error, remove the temporary download.
+                if (downloadedFile != null && !_allowExit)
                 {
-                    FluentMessageBox.Show(this, _betaVersionMessage, "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    try { if (File.Exists(downloadedFile)) File.Delete(downloadedFile); }
+                    catch { }
                 }
             }
         }
@@ -466,15 +527,36 @@ namespace Hashing
             if (selectedNode == null)
                 return;
 
+            DuplicateHashMatch hashMatch = selectedNode.Tag as DuplicateHashMatch;
+            if (hashMatch != null)
+            {
+                Utilities.CopyToClipboard(hashMatch.Hash, true);
+                return;
+            }
+
+            DuplicateGroupInfo group = selectedNode.Tag as DuplicateGroupInfo;
+            if (group != null)
+            {
+                Utilities.CopyToClipboard(group.Hash, true);
+                return;
+            }
+
+            SumResult selectedResult = GetNodeSumResult(selectedNode);
+            if (selectedResult != null && !string.IsNullOrWhiteSpace(selectedResult.File))
+            {
+                Utilities.CopyToClipboard(selectedResult.File, true);
+                return;
+            }
+
             if (selectedNode.Nodes.Count == 0)
             {
+                // Hash nodes display "algorithm: value"; the clipboard helper strips the algorithm prefix.
                 Utilities.CopyToClipboard(selectedNode.Text);
                 return;
             }
 
             StringBuilder text = new StringBuilder(selectedNode.Text.Length + selectedNode.Nodes.Count * 96);
             text.Append(selectedNode.Text).Append(Environment.NewLine).Append(Environment.NewLine);
-
             foreach (MoonTreeNode node in selectedNode.Nodes)
                 text.Append(node.Text).Append(Environment.NewLine);
 
@@ -594,6 +676,8 @@ namespace Hashing
                 if (Options.CurrentOptions.HashOptions.SHA3_256) rootNode.Nodes.Add("SHA3-256: " + sum.SHA3_256);
                 if (Options.CurrentOptions.HashOptions.SHA3_384) rootNode.Nodes.Add("SHA3-384: " + sum.SHA3_384);
                 if (Options.CurrentOptions.HashOptions.SHA3_512) rootNode.Nodes.Add("SHA3-512: " + sum.SHA3_512);
+                if (Options.CurrentOptions.HashOptions.XXHash3) rootNode.Nodes.Add("xxHash3: " + sum.XXHash3);
+                if (Options.CurrentOptions.HashOptions.DropboxContentHash) rootNode.Nodes.Add("Dropbox Content Hash: " + sum.DropboxContentHash);
 
                 nodes.Add(rootNode);
             }
@@ -629,8 +713,29 @@ namespace Hashing
                 RIPEMD160 = source.RIPEMD160,
                 SHA3_256 = source.SHA3_256,
                 SHA3_384 = source.SHA3_384,
-                SHA3_512 = source.SHA3_512
+                SHA3_512 = source.SHA3_512,
+                XXHash3 = source.XXHash3,
+                DropboxContentHash = source.DropboxContentHash
             };
+        }
+
+        private static string ResolveJsonFilePath(string jsonFilePath, string storedFilePath)
+        {
+            if (string.IsNullOrWhiteSpace(storedFilePath))
+                return string.Empty;
+
+            string fullJsonPath = Path.GetFullPath(jsonFilePath);
+            string jsonDirectory = Path.GetDirectoryName(fullJsonPath);
+            if (string.IsNullOrWhiteSpace(jsonDirectory))
+                throw new IOException("The JSON file directory is invalid.");
+
+            // Absolute paths remain compatible with existing JSON files. Relative paths are
+            // always interpreted from the directory of the JSON file that contains them.
+            string resolvedPath = Path.IsPathRooted(storedFilePath)
+                ? storedFilePath
+                : Path.Combine(jsonDirectory, storedFilePath);
+
+            return Path.GetFullPath(resolvedPath);
         }
 
         private static string NormalizeVerificationPath(string path)
@@ -691,6 +796,8 @@ namespace Hashing
                     options.SHA3_256 |= !string.IsNullOrWhiteSpace(summary.SHA3_256);
                     options.SHA3_384 |= !string.IsNullOrWhiteSpace(summary.SHA3_384);
                     options.SHA3_512 |= !string.IsNullOrWhiteSpace(summary.SHA3_512);
+                    options.XXHash3 |= !string.IsNullOrWhiteSpace(summary.XXHash3);
+                    options.DropboxContentHash |= !string.IsNullOrWhiteSpace(summary.DropboxContentHash);
                 }
                 result.Add(pair.Key, options);
             }
@@ -713,7 +820,9 @@ namespace Hashing
                     CompareExpectedHash(actual.RIPEMD160, expected.RIPEMD160, ref compared) &&
                     CompareExpectedHash(actual.SHA3_256, expected.SHA3_256, ref compared) &&
                     CompareExpectedHash(actual.SHA3_384, expected.SHA3_384, ref compared) &&
-                    CompareExpectedHash(actual.SHA3_512, expected.SHA3_512, ref compared);
+                    CompareExpectedHash(actual.SHA3_512, expected.SHA3_512, ref compared) &&
+                    CompareExpectedHash(actual.XXHash3, expected.XXHash3, ref compared) &&
+                    CompareExpectedHash(actual.DropboxContentHash, expected.DropboxContentHash, ref compared);
 
                 if (compared == 0)
                     continue;
@@ -750,6 +859,8 @@ namespace Hashing
             if (!activeOptions.SHA3_256) result.SHA3_256 = null;
             if (!activeOptions.SHA3_384) result.SHA3_384 = null;
             if (!activeOptions.SHA3_512) result.SHA3_512 = null;
+            if (!activeOptions.XXHash3) result.XXHash3 = null;
+            if (!activeOptions.DropboxContentHash) result.DropboxContentHash = null;
         }
 
         private MoonTreeNode[] BuildIdenticalNodes()
@@ -953,7 +1064,7 @@ namespace Hashing
 
         private static List<HashSelectorInfo> GetAvailableHashSelectors(IEnumerable<SumResult> items)
         {
-            List<HashSelectorInfo> candidates = new List<HashSelectorInfo>(10)
+            List<HashSelectorInfo> candidates = new List<HashSelectorInfo>(12)
             {
                 new HashSelectorInfo(HashCode.MD5, "MD5", item => item.MD5),
                 new HashSelectorInfo(HashCode.SHA1, "SHA1", item => item.SHA1),
@@ -964,7 +1075,9 @@ namespace Hashing
                 new HashSelectorInfo(HashCode.CRC32, "CRC32", item => item.CRC32),
                 new HashSelectorInfo(HashCode.SHA3_256, "SHA3-256", item => item.SHA3_256),
                 new HashSelectorInfo(HashCode.SHA3_384, "SHA3-384", item => item.SHA3_384),
-                new HashSelectorInfo(HashCode.SHA3_512, "SHA3-512", item => item.SHA3_512)
+                new HashSelectorInfo(HashCode.SHA3_512, "SHA3-512", item => item.SHA3_512),
+                new HashSelectorInfo(HashCode.XXHash3, "xxHash3", item => item.XXHash3),
+                new HashSelectorInfo(HashCode.DropboxContentHash, "Dropbox Content Hash", item => item.DropboxContentHash)
             };
 
             List<SumResult> results = items as List<SumResult> ?? new List<SumResult>(items);
@@ -986,6 +1099,8 @@ namespace Hashing
         {
             MoonTreeNode selectedNode = SumView.SelectedNode;
             removeToolStripMenuItem.Enabled = selectedNode != null && !(selectedNode.Tag is DuplicateGroupInfo) && !(selectedNode.Tag is DuplicateHashMatch);
+            copyToolStripMenuItem.Enabled = selectedNode != null;
+            toolStripMenuItem4.Enabled = selectedNode != null;
         }
 
         private sealed class HashSelectorInfo
@@ -1014,21 +1129,6 @@ namespace Hashing
             }
         }
 
-        private sealed class FileEnumerationResult
-        {
-            internal readonly List<string> Files = new List<string>();
-            internal readonly List<string> Errors = new List<string>();
-            internal int ErrorCount;
-            internal int SkippedReparseDirectories;
-
-            internal void AddError(string path, Exception exception)
-            {
-                ErrorCount++;
-                if (Errors.Count < 10)
-                    Errors.Add(MainForm.FormatFileOperationError(Options.TranslationList["operationScanAccess"].ToString(), path, exception));
-            }
-        }
-
         private void ReCalculateSums()
         {
             if (!Options.HasActiveHash(Options.CurrentOptions.HashOptions))
@@ -1051,11 +1151,32 @@ namespace Hashing
 
         private static string FormatFileOperationError(string operation, string path, Exception exception)
         {
-            string error = exception == null ? string.Empty : exception.Message;
+            string error = FormatExceptionDetails(exception);
             return Options.TranslationList["fileOperationFailed"].ToString()
                 .Replace("{OPERATION}", operation ?? string.Empty)
                 .Replace("{PATH}", path ?? string.Empty)
                 .Replace("{ERROR}", error);
+        }
+
+        private static string FormatExceptionDetails(Exception exception)
+        {
+            if (exception == null)
+                return string.Empty;
+
+            StringBuilder details = new StringBuilder();
+            Exception current = exception;
+            while (current != null)
+            {
+                if (details.Length > 0)
+                    details.Append(" --> ");
+
+                details.Append(current.GetType().Name)
+                    .Append(": ")
+                    .Append(current.Message);
+                current = current.InnerException;
+            }
+
+            return details.ToString();
         }
 
         private void ShowFileOperationErrors(IList<string> errors)
@@ -1098,16 +1219,35 @@ namespace Hashing
             List<FileSummary> fileSummaries = new List<FileSummary>();
             List<string> incompatibles = new List<string>();
 
-            foreach (string s in _fileList)
+            foreach (string jsonFile in _fileList)
             {
                 try
                 {
-                    fileSummaries.AddRange(DeserializeJsonList<FileSummary>(s));
+                    List<FileSummary> loadedSummaries = DeserializeJsonList<FileSummary>(jsonFile);
+                    if (loadedSummaries == null)
+                        continue;
+
+                    foreach (FileSummary summary in loadedSummaries)
+                    {
+                        if (summary == null || string.IsNullOrWhiteSpace(summary.File))
+                            continue;
+
+                        try
+                        {
+                            summary.File = ResolveJsonFilePath(jsonFile, summary.File);
+                            fileSummaries.Add(summary);
+                        }
+                        catch (Exception ex)
+                        {
+                            incompatibles.Add(FormatFileOperationError(
+                                Options.TranslationList["operationReadJson"].ToString(),
+                                jsonFile + " -> " + summary.File, ex));
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
-                    incompatibles.Add(FormatFileOperationError(Options.TranslationList["operationReadJson"].ToString(), s, ex));
-                    continue;
+                    incompatibles.Add(FormatFileOperationError(Options.TranslationList["operationReadJson"].ToString(), jsonFile, ex));
                 }
             }
 
@@ -1140,11 +1280,12 @@ namespace Hashing
             try
             {
                 SetEnumerationUi(true);
-                FileEnumerationResult enumeration = await Task.Run(
+                FileScanResult enumeration = await Task.Run(
                     () => EnumerateInputFiles(files, scanSource.Token), scanSource.Token);
                 scanSource.Token.ThrowIfCancellationRequested();
 
                 _fileList = enumeration.Files;
+                _lastIgnoredItemCount = enumeration.IgnoredFiles + enumeration.IgnoredDirectories;
                 tokenSource = null;
                 scanSource.Dispose();
                 sourceReleased = true;
@@ -1169,7 +1310,13 @@ namespace Hashing
                 }
 
                 if (_fileList.Count == 0)
+                {
+                    if (_lastIgnoredItemCount > 0)
+                        FluentMessageBox.Show(this,
+                            Options.TranslationList["scanNoFilesAfterIgnore"].ToString(),
+                            Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
+                }
 
                 _allFilesAreJson = true;
                 foreach (string file in _fileList)
@@ -1211,7 +1358,18 @@ namespace Hashing
                             {
                                 List<SumResult> loaded = DeserializeJsonList<SumResult>(file);
                                 if (loaded != null)
-                                    listing.AddRange(loaded);
+                                {
+                                    List<SumResult> resolvedResults = new List<SumResult>(loaded.Count);
+                                    foreach (SumResult item in loaded)
+                                    {
+                                        if (item == null || string.IsNullOrWhiteSpace(item.File))
+                                            continue;
+
+                                        item.File = ResolveJsonFilePath(file, item.File);
+                                        resolvedResults.Add(item);
+                                    }
+                                    listing.AddRange(resolvedResults);
+                                }
                             }
                             catch (Exception ex)
                             {
@@ -1242,6 +1400,8 @@ namespace Hashing
                                 if (!string.IsNullOrEmpty(item.SHA3_256)) rootNode.Nodes.Add("SHA3-256: " + item.SHA3_256);
                                 if (!string.IsNullOrEmpty(item.SHA3_384)) rootNode.Nodes.Add("SHA3-384: " + item.SHA3_384);
                                 if (!string.IsNullOrEmpty(item.SHA3_512)) rootNode.Nodes.Add("SHA3-512: " + item.SHA3_512);
+                                if (!string.IsNullOrEmpty(item.XXHash3)) rootNode.Nodes.Add("xxHash3: " + item.XXHash3);
+                                if (!string.IsNullOrEmpty(item.DropboxContentHash)) rootNode.Nodes.Add("Dropbox Content Hash: " + item.DropboxContentHash);
                                 roots.Add(rootNode);
                             }
 
@@ -1351,108 +1511,11 @@ namespace Hashing
             }
         }
 
-        private static FileEnumerationResult EnumerateInputFiles(string[] inputs, CancellationToken cancellationToken)
+        private static FileScanResult EnumerateInputFiles(string[] inputs, CancellationToken cancellationToken)
         {
-            FileEnumerationResult result = new FileEnumerationResult();
-            Stack<string> pendingDirectories = new Stack<string>();
-            HashSet<string> visitedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (string input in inputs)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(input))
-                    continue;
-
-                try
-                {
-                    FileAttributes attributes = File.GetAttributes(input);
-                    if ((attributes & FileAttributes.Directory) == 0)
-                    {
-                        result.Files.Add(input);
-                        continue;
-                    }
-
-                    if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    {
-                        result.SkippedReparseDirectories++;
-                        continue;
-                    }
-
-                    string fullPath = Path.GetFullPath(input);
-                    if (visitedDirectories.Add(fullPath))
-                        pendingDirectories.Push(fullPath);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    result.AddError(input, ex);
-                }
-            }
-
-            while (pendingDirectories.Count > 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string directory = pendingDirectories.Pop();
-
-                try
-                {
-                    foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        result.Files.Add(file);
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    result.AddError(directory, ex);
-                }
-
-                try
-                {
-                    foreach (string subDirectory in Directory.EnumerateDirectories(directory, "*", SearchOption.TopDirectoryOnly))
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        try
-                        {
-                            FileAttributes attributes = File.GetAttributes(subDirectory);
-                            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                            {
-                                result.SkippedReparseDirectories++;
-                                continue;
-                            }
-
-                            string fullPath = Path.GetFullPath(subDirectory);
-                            if (visitedDirectories.Add(fullPath))
-                                pendingDirectories.Push(fullPath);
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception ex)
-                        {
-                            result.AddError(subDirectory, ex);
-                        }
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    result.AddError(directory, ex);
-                }
-            }
-
-            return result;
+            // .hashingignore files are applied automatically at each selected directory
+            // and inherited by nested folders. Reparse-point folders remain excluded.
+            return FileScanService.Enumerate(inputs, true, true, cancellationToken);
         }
 
         private void CalculateSums(bool analyzeJson = false)
@@ -1641,6 +1704,16 @@ namespace Hashing
                                     rootNode.Nodes.Add("SHA3-512: " + sum.SHA3_512);
                                 }
 
+                                if (Options.CurrentOptions.HashOptions.XXHash3)
+                                {
+                                    rootNode.Nodes.Add("xxHash3: " + sum.XXHash3);
+                                }
+
+                                if (Options.CurrentOptions.HashOptions.DropboxContentHash)
+                                {
+                                    rootNode.Nodes.Add("Dropbox Content Hash: " + sum.DropboxContentHash);
+                                }
+
                                 nodes.Add(rootNode);
                             }
                         }
@@ -1664,6 +1737,8 @@ namespace Hashing
                                 if (Options.CurrentOptions.HashOptions.SHA3_256) rootNode.Nodes.Add("SHA3-256: " + sum.SHA3_256);
                                 if (Options.CurrentOptions.HashOptions.SHA3_384) rootNode.Nodes.Add("SHA3-384: " + sum.SHA3_384);
                                 if (Options.CurrentOptions.HashOptions.SHA3_512) rootNode.Nodes.Add("SHA3-512: " + sum.SHA3_512);
+                                if (Options.CurrentOptions.HashOptions.XXHash3) rootNode.Nodes.Add("xxHash3: " + sum.XXHash3);
+                                if (Options.CurrentOptions.HashOptions.DropboxContentHash) rootNode.Nodes.Add("Dropbox Content Hash: " + sum.DropboxContentHash);
 
                                 nodes.Add(rootNode);
                             }
@@ -1700,6 +1775,8 @@ namespace Hashing
                 {
                     SumView.Nodes[0].EnsureVisible();
                     Text = string.Format("Hashing - {0}m : {1}s / {2} {3} ({4})", _timer.Elapsed.Minutes, _timer.Elapsed.Seconds, _fileCounter, Options.TranslationList["filesWord"].ToString(), ByteSize.FromBytes(_totalSize));
+                    if (_lastIgnoredItemCount > 0)
+                        Text += string.Format(" · {0} ignored by .hashingignore", _lastIgnoredItemCount);
                 }
                 else
                 {
@@ -1879,6 +1956,17 @@ namespace Hashing
             SetSearchWatermark();
         }
 
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.C) && SumView != null && SumView.ContainsFocus && SumView.SelectedNode != null)
+            {
+                Copy();
+                return true;
+            }
+
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
         private void topPanel_Resize(object sender, EventArgs e)
         {
             LayoutModernShell();
@@ -1906,7 +1994,10 @@ namespace Hashing
             txtPath.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
 
             btnBrowse.Tag = "primary";
-            btnBrowse.Text = Options.TranslationList["btnBrowse"].ToString();
+            btnBrowse.Text = string.Empty;
+            btnBrowse.AccessibleName = Options.TranslationList["btnBrowse"].ToString();
+            ToolTip browseToolTip = new ToolTip(components);
+            browseToolTip.SetToolTip(btnBrowse, btnBrowse.AccessibleName);
             btnBrowse.Glyph = Fluent.Glyphs.Add;
             btnCancelHashing.Tag = "primary";
             btnCancelHashing.Glyph = Fluent.Glyphs.Cancel;
@@ -2009,13 +2100,13 @@ namespace Hashing
             int searchWidth = Math.Max(Fluent.Scale(this, 150), searchRight - searchLeft);
             if (_pathInput != null)
             {
-                btnBrowse.Width = Fluent.Scale(_pathInput, 112);
+                btnBrowse.Width = Fluent.Scale(_pathInput, 42);
                 _pathInput.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
                 _pathInput.SetBounds(searchLeft, y, searchWidth, height);
             }
             else
             {
-                int browseWidth = Fluent.Scale(this, 112);
+                int browseWidth = Fluent.Scale(this, 42);
                 int browseX = searchLeft + searchWidth - browseWidth;
                 btnBrowse.SetBounds(browseX, y, browseWidth, height);
                 btnBrowse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -2247,9 +2338,9 @@ namespace Hashing
             }
         }
 
-        private void btnUpdate_Click(object sender, EventArgs e)
+        private async void btnUpdate_Click(object sender, EventArgs e)
         {
-            CheckForUpdate();
+            await CheckForUpdateAsync(true);
         }
 
         private void toolStripMenuItem2_Click(object sender, EventArgs e)
@@ -2536,7 +2627,9 @@ namespace Hashing
                    ContainsSearchTerm(item.CRC32, term) ||
                    ContainsSearchTerm(item.SHA3_256, term) ||
                    ContainsSearchTerm(item.SHA3_384, term) ||
-                   ContainsSearchTerm(item.SHA3_512, term);
+                   ContainsSearchTerm(item.SHA3_512, term) ||
+                   ContainsSearchTerm(item.XXHash3, term) ||
+                   ContainsSearchTerm(item.DropboxContentHash, term);
         }
 
         private static bool ContainsSearchTerm(string value, string term)

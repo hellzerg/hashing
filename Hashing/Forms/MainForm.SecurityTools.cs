@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Diagnostics;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Drawing;
@@ -15,11 +17,14 @@ namespace Hashing
         private ContextMenuStrip _toolsMenu;
         private ToolStripMenuItem _createManifestMenuItem;
         private ToolStripMenuItem _verifyManifestMenuItem;
+        private ToolStripMenuItem _compareDirectoriesMenuItem;
+        private ToolStripMenuItem _openHashingIgnoreMenuItem;
         private ToolStripMenuItem _authenticodeMenuItem;
         private ToolStripMenuItem _certificateInspectorMenuItem;
         private ToolStripMenuItem _certificateGeneratorMenuItem;
         private ContextMenuStrip _exportMenu;
         private ToolStripMenuItem _exportJsonMenuItem;
+        private ToolStripMenuItem _exportJsonRelativeMenuItem;
         private ToolStripMenuItem _exportCsvMenuItem;
         private ToolStripMenuItem _exportTxtMenuItem;
         private ToolStripMenuItem _exportMd5MenuItem;
@@ -38,12 +43,16 @@ namespace Hashing
             _toolsMenu = new ContextMenuStrip();
             _createManifestMenuItem = new ToolStripMenuItem(ToolText.Get("toolCreateManifest", "Create checksum manifest..."));
             _verifyManifestMenuItem = new ToolStripMenuItem(ToolText.Get("toolVerifyManifest", "Verify checksum manifest..."));
+            _compareDirectoriesMenuItem = new ToolStripMenuItem(ToolText.Get("directoryCompareMenu", "Compare directories..."));
+            _openHashingIgnoreMenuItem = new ToolStripMenuItem(ToolText.Get("hashingIgnoreOpenMenu", "Create / edit .hashingignore..."));
             _authenticodeMenuItem = new ToolStripMenuItem(ToolText.Get("toolAuthenticode", "Inspect Authenticode signatures..."));
             _certificateInspectorMenuItem = new ToolStripMenuItem(ToolText.Get("toolCertificateInspector", "Certificate inspector..."));
             _certificateGeneratorMenuItem = new ToolStripMenuItem(ToolText.Get("toolCertificateGenerator", "Certificate generator..."));
 
             _createManifestMenuItem.Click += CreateChecksumManifest_Click;
             _verifyManifestMenuItem.Click += VerifyChecksumManifest_Click;
+            _compareDirectoriesMenuItem.Click += CompareDirectories_Click;
+            _openHashingIgnoreMenuItem.Click += OpenHashingIgnore_Click;
             _authenticodeMenuItem.Click += InspectAuthenticode_Click;
             _certificateInspectorMenuItem.Click += InspectCertificates_Click;
             _certificateGeneratorMenuItem.Click += GenerateCertificate_Click;
@@ -53,6 +62,9 @@ namespace Hashing
                 _createManifestMenuItem,
                 _verifyManifestMenuItem,
                 new ToolStripSeparator(),
+                _compareDirectoriesMenuItem,
+                _openHashingIgnoreMenuItem,
+                new ToolStripSeparator(),
                 _authenticodeMenuItem,
                 new ToolStripSeparator(),
                 _certificateInspectorMenuItem,
@@ -60,6 +72,8 @@ namespace Hashing
             });
             Fluent.SetMenuGlyph(_createManifestMenuItem, Fluent.Glyphs.Download, _toolsMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_verifyManifestMenuItem, Fluent.Glyphs.Checkmark, _toolsMenu.DeviceDpi);
+            Fluent.SetMenuGlyph(_compareDirectoriesMenuItem, Fluent.Glyphs.Sort, _toolsMenu.DeviceDpi);
+            Fluent.SetMenuGlyph(_openHashingIgnoreMenuItem, Fluent.Glyphs.Edit, _toolsMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_authenticodeMenuItem, Fluent.Glyphs.Shield, _toolsMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_certificateInspectorMenuItem, Fluent.Glyphs.Search, _toolsMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_certificateGeneratorMenuItem, Fluent.Glyphs.Key, _toolsMenu.DeviceDpi);
@@ -67,12 +81,18 @@ namespace Hashing
 
             _exportMenu = new ContextMenuStrip();
             _exportJsonMenuItem = new ToolStripMenuItem(ToolText.Get("exportJson", "JSON"));
+            _exportJsonRelativeMenuItem = new ToolStripMenuItem(ToolText.Get("exportJsonRelative", "JSON (relative paths)"))
+            {
+                ToolTipText = ToolText.Get("exportJsonRelativeToolTip",
+                    "Paths are relative to this JSON file. Move the JSON and referenced files together; files on other drives remain absolute.")
+            };
             _exportCsvMenuItem = new ToolStripMenuItem(ToolText.Get("exportCsv", "CSV"));
             _exportTxtMenuItem = new ToolStripMenuItem(ToolText.Get("exportTxt", "Text file"));
             _exportMd5MenuItem = new ToolStripMenuItem(ToolText.Get("exportMd5", "MD5 checksum (.md5)"));
             _exportSha1MenuItem = new ToolStripMenuItem(ToolText.Get("exportSha1", "SHA-1 checksum (.sha1)"));
             _exportSha256MenuItem = new ToolStripMenuItem(ToolText.Get("exportSha256", "SHA-256 checksum (.sha256)"));
             _exportJsonMenuItem.Click += delegate { ExportHashResults(HashExportFormat.Json); };
+            _exportJsonRelativeMenuItem.Click += delegate { ExportHashResults(HashExportFormat.JsonRelative); };
             _exportCsvMenuItem.Click += delegate { ExportHashResults(HashExportFormat.Csv); };
             _exportTxtMenuItem.Click += delegate { ExportHashResults(HashExportFormat.Text); };
             _exportMd5MenuItem.Click += delegate { ExportHashResults(HashExportFormat.Md5); };
@@ -81,6 +101,7 @@ namespace Hashing
             _exportMenu.Items.AddRange(new ToolStripItem[]
             {
                 _exportJsonMenuItem,
+                _exportJsonRelativeMenuItem,
                 _exportCsvMenuItem,
                 _exportTxtMenuItem,
                 new ToolStripSeparator(),
@@ -88,7 +109,9 @@ namespace Hashing
                 _exportSha1MenuItem,
                 _exportSha256MenuItem
             });
+            _exportMenu.ShowItemToolTips = true;
             Fluent.SetMenuGlyph(_exportJsonMenuItem, Fluent.Glyphs.Tag, _exportMenu.DeviceDpi);
+            Fluent.SetMenuGlyph(_exportJsonRelativeMenuItem, Fluent.Glyphs.Tag, _exportMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_exportCsvMenuItem, Fluent.Glyphs.Copy, _exportMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_exportTxtMenuItem, Fluent.Glyphs.Info, _exportMenu.DeviceDpi);
             Fluent.SetMenuGlyph(_exportMd5MenuItem, Fluent.Glyphs.Checkmark, _exportMenu.DeviceDpi);
@@ -129,6 +152,9 @@ namespace Hashing
             if (_exportJsonMenuItem != null)
             {
                 _exportJsonMenuItem.Text = ToolText.Get("exportJson", "JSON");
+                _exportJsonRelativeMenuItem.Text = ToolText.Get("exportJsonRelative", "JSON (relative paths)");
+                _exportJsonRelativeMenuItem.ToolTipText = ToolText.Get("exportJsonRelativeToolTip",
+                    "Paths are relative to this JSON file. Move the JSON and referenced files together; files on other drives remain absolute.");
                 _exportCsvMenuItem.Text = ToolText.Get("exportCsv", "CSV");
                 _exportTxtMenuItem.Text = ToolText.Get("exportTxt", "Text file");
                 _exportMd5MenuItem.Text = ToolText.Get("exportMd5", "MD5 checksum (.md5)");
@@ -141,10 +167,68 @@ namespace Hashing
 
             _createManifestMenuItem.Text = ToolText.Get("toolCreateManifest", "Create checksum manifest...");
             _verifyManifestMenuItem.Text = ToolText.Get("toolVerifyManifest", "Verify checksum manifest...");
+            _compareDirectoriesMenuItem.Text = ToolText.Get("directoryCompareMenu", "Compare directories...");
+            _openHashingIgnoreMenuItem.Text = ToolText.Get("hashingIgnoreOpenMenu", "Create / edit .hashingignore...");
             _authenticodeMenuItem.Text = ToolText.Get("toolAuthenticode", "Inspect Authenticode signatures...");
             _certificateInspectorMenuItem.Text = ToolText.Get("toolCertificateInspector", "Certificate inspector...");
             _certificateGeneratorMenuItem.Text = ToolText.Get("toolCertificateGenerator", "Certificate generator...");
             Fluent.StyleMenu(_toolsMenu);
+        }
+
+        private void CompareDirectories_Click(object sender, EventArgs e)
+        {
+            using (DirectoryCompareForm form = new DirectoryCompareForm())
+                form.ShowDialog(this);
+        }
+
+        private void OpenHashingIgnore_Click(object sender, EventArgs e)
+        {
+            string selectedPath;
+            try
+            {
+                selectedPath = NativeFolderPicker.Show(
+                    this,
+                    ToolText.Get("hashingIgnoreChooseFolder", "Choose the directory whose .hashingignore file you want to edit."),
+                    null,
+                    ToolText.Get("selectFolderAction", "Select Folder"));
+            }
+            catch (Exception ex)
+            {
+                FluentMessageBox.Show(this, ex.Message, ToolText.Get("hashingIgnoreOpenMenu", "Edit .hashingignore"),
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(selectedPath))
+                return;
+
+            string ignorePath = Path.Combine(selectedPath, HashingIgnore.FileName);
+            try
+            {
+                if (!File.Exists(ignorePath))
+                {
+                    string template =
+                        "# Hashing ignore rules" + Environment.NewLine +
+                        "# One pattern per line. Patterns use Gitignore-style wildcards." + Environment.NewLine +
+                        "# Examples:" + Environment.NewLine +
+                        "# bin/" + Environment.NewLine +
+                        "# obj/" + Environment.NewLine +
+                        "# *.pdb" + Environment.NewLine +
+                        "# **/node_modules/" + Environment.NewLine +
+                        "# !keep-this-file.txt" + Environment.NewLine;
+                    File.WriteAllText(ignorePath, template, new UTF8Encoding(false));
+                }
+
+                Process.Start(new ProcessStartInfo("notepad.exe", "\"" + ignorePath + "\"")
+                {
+                    UseShellExecute = false
+                });
+            }
+            catch (Exception ex)
+            {
+                FluentMessageBox.Show(this, ex.Message, ToolText.Get("hashingIgnoreOpenMenu", "Edit .hashingignore"),
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private async void CreateChecksumManifest_Click(object sender, EventArgs e)

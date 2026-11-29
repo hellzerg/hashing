@@ -1,8 +1,12 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
+using System.IO;
+using System.Globalization;
+using System.Text;
+using System.Runtime.InteropServices;
 
 namespace Hashing
 {
@@ -12,19 +16,15 @@ namespace Hashing
         /* DO NOT LEAVE THEM EMPTY */
 
         // Enter current version here
-        internal readonly static float Major = 4;
-        internal readonly static float Minor = 0;
+        internal readonly static int Major = 4;
+        internal readonly static int Minor = 1;
 
         /* END OF VERSION PROPERTIES */
 
         internal static string GetCurrentVersionToString()
         {
-            return Major.ToString() + "." + Minor.ToString();
-        }
-
-        internal static float GetCurrentVersion()
-        {
-            return float.Parse(GetCurrentVersionToString());
+            return Major.ToString(CultureInfo.InvariantCulture) + "." +
+                Minor.ToString(CultureInfo.InvariantCulture);
         }
 
         const string _mutexGuid = @"{DEADMOON-0EFC7B9A-D7FC-437F-B4B3-0118C643FE19-HASHING}";
@@ -34,6 +34,18 @@ namespace Hashing
         [STAThread]
         static void Main(string[] args)
         {
+            // Register and load embedded dependencies before either entry point runs.
+            // The console commands use the same executable and hashing engine as the GUI.
+            AppDomain.CurrentDomain.AssemblyResolve += new ResolveEventHandler(CurrentDomain_AssemblyResolve);
+            LoadEmbeddedAssemblies();
+
+            if (CommandLine.IsCommand(args))
+            {
+                ConsoleHost.AttachToParent();
+                Environment.ExitCode = CommandLine.Run(args);
+                return;
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
 
@@ -54,14 +66,6 @@ namespace Hashing
                 HashSet<string> uniqueFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 startupFiles = startupFiles.FindAll(uniqueFiles.Add);
             }
-
-            string resource = "Hashing.Newtonsoft.Json.dll";
-            string resource2 = "Hashing.Crc32.NET.dll";
-
-            EmbeddedAssembly.Load(resource, "Newtonsoft.Json.dll");
-            EmbeddedAssembly.Load(resource2, "Crc32.NET.dll");
-
-            AppDomain.CurrentDomain.AssemblyResolve += new ResolveEventHandler(CurrentDomain_AssemblyResolve);
 
             Options.LoadSettings();
             if (!calculateFromShell && ShellIntegration.IsRegistered())
@@ -103,9 +107,68 @@ namespace Hashing
             }
         }
 
+
+        private static void LoadEmbeddedAssemblies()
+        {
+            // Load xxHash3's dependencies first. These resources are optional during
+            // development, but all five DLLs must be present for a portable Release build.
+            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Runtime.CompilerServices.Unsafe.dll", "System.Runtime.CompilerServices.Unsafe.dll");
+            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Numerics.Vectors.dll", "System.Numerics.Vectors.dll");
+            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Buffers.dll", "System.Buffers.dll");
+            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Memory.dll", "System.Memory.dll");
+            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.IO.Hashing.dll", "System.IO.Hashing.dll");
+
+            // Core dependencies are required by both the GUI and CLI.
+            EmbeddedAssembly.Load("Hashing.EmbeddedDlls.Newtonsoft.Json.dll", "Newtonsoft.Json.dll");
+            EmbeddedAssembly.Load("Hashing.EmbeddedDlls.Crc32.NET.dll", "Crc32.NET.dll");
+        }
+
         static Assembly CurrentDomain_AssemblyResolve(object sender, ResolveEventArgs args)
         {
             return EmbeddedAssembly.Get(args.Name);
+        }
+    }
+
+    internal static class ConsoleHost
+    {
+        private const uint AttachParentProcess = 0xFFFFFFFF;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool AttachConsole(uint processId);
+
+        internal static void AttachToParent()
+        {
+            // A WinExe normally has no console. Attach when invoked from cmd.exe,
+            // PowerShell or a CI agent so stdout/stderr and process exit codes work.
+            AttachConsole(AttachParentProcess);
+
+            try { Console.OutputEncoding = new UTF8Encoding(false); }
+            catch (IOException) { }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
+
+            try { Console.InputEncoding = new UTF8Encoding(false); }
+            catch (IOException) { }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
+
+            try
+            {
+                Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+                Console.SetError(new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true });
+            }
+            catch (IOException)
+            {
+                // File output remains available when the process has no attached console.
+            }
+            catch (InvalidOperationException)
+            {
+                // A GUI launch can have no standard handles; do not prevent CLI file operations.
+            }
+            catch (ArgumentException)
+            {
+                // The parent process may not have supplied valid standard handles.
+            }
         }
     }
 }

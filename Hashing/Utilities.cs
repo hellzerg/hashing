@@ -37,7 +37,7 @@ namespace Hashing
             bool lowerCasing = Options.CurrentOptions.LowerCasing;
             bool crc32Decimal = Options.CurrentOptions.CRC32Decimal;
             SumResult result = new SumResult { File = file };
-            List<HashAlgorithm> algorithms = new List<HashAlgorithm>(10);
+            List<HashAlgorithm> algorithms = new List<HashAlgorithm>(12);
 
             HashAlgorithm md5 = null;
             HashAlgorithm sha1 = null;
@@ -49,6 +49,8 @@ namespace Hashing
             HashAlgorithm sha3_256 = null;
             HashAlgorithm sha3_384 = null;
             HashAlgorithm sha3_512 = null;
+            HashAlgorithm xxHash3 = null;
+            HashAlgorithm dropboxContentHash = null;
 
             try
             {
@@ -62,6 +64,8 @@ namespace Hashing
                 if (options.SHA3_256) { sha3_256 = Sha3.Sha3256(); algorithms.Add(sha3_256); }
                 if (options.SHA3_384) { sha3_384 = Sha3.Sha3384(); algorithms.Add(sha3_384); }
                 if (options.SHA3_512) { sha3_512 = Sha3.Sha3512(); algorithms.Add(sha3_512); }
+                if (options.XXHash3) { xxHash3 = new XXHash3Algorithm(); algorithms.Add(xxHash3); }
+                if (options.DropboxContentHash) { dropboxContentHash = new DropboxContentHashAlgorithm(); algorithms.Add(dropboxContentHash); }
 
                 using (FileStream stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
                 {
@@ -99,6 +103,8 @@ namespace Hashing
                 if (sha3_256 != null) result.SHA3_256 = FormatHash(sha3_256.Hash);
                 if (sha3_384 != null) result.SHA3_384 = FormatHash(sha3_384.Hash);
                 if (sha3_512 != null) result.SHA3_512 = FormatHash(sha3_512.Hash);
+                if (xxHash3 != null) result.XXHash3 = FormatHash(xxHash3.Hash);
+                if (dropboxContentHash != null) result.DropboxContentHash = FormatHash(dropboxContentHash.Hash);
 
                 if (lowerCasing)
                     result.ConvertToLowerCasing();
@@ -249,6 +255,9 @@ namespace Hashing
                     text = text.Replace("SHA3-256:", string.Empty);
                     text = text.Replace("SHA3-384:", string.Empty);
                     text = text.Replace("SHA3-512:", string.Empty);
+                    text = text.Replace("XXHash3:", string.Empty);
+                    text = text.Replace("xxHash3:", string.Empty);
+                    text = text.Replace("Dropbox Content Hash:", string.Empty);
                 }
 
                 Clipboard.SetText(text.Trim());
@@ -293,6 +302,9 @@ namespace Hashing
             hash = hash.Replace("SHA3-256:", string.Empty);
             hash = hash.Replace("SHA3-384:", string.Empty);
             hash = hash.Replace("SHA3-512:", string.Empty);
+            hash = hash.Replace("XXHash3:", string.Empty);
+            hash = hash.Replace("xxHash3:", string.Empty);
+            hash = hash.Replace("Dropbox Content Hash:", string.Empty);
 
             try
             {

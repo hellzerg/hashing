@@ -203,6 +203,10 @@ namespace Hashing
 
         internal static void Configure(Form form, Size size, Size minimumSize)
         {
+            // Keep the shared tool dialogs consistent with the DPI-aware main UI.
+            // This must be configured before their child controls are added.
+            form.AutoScaleDimensions = new SizeF(96F, 96F);
+            form.AutoScaleMode = AutoScaleMode.Dpi;
             form.StartPosition = FormStartPosition.CenterParent;
             form.Size = size;
             form.MinimumSize = minimumSize;

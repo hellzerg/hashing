@@ -73,7 +73,38 @@ namespace Hashing
         internal static bool HasActiveHash(HashOptions hashes)
         {
             return hashes != null && (hashes.MD5 || hashes.SHA1 || hashes.SHA256 || hashes.SHA384 || hashes.SHA512 ||
-                hashes.CRC32 || hashes.RIPEMD160 || hashes.SHA3_256 || hashes.SHA3_384 || hashes.SHA3_512);
+                hashes.CRC32 || hashes.RIPEMD160 || hashes.SHA3_256 || hashes.SHA3_384 || hashes.SHA3_512 || hashes.XXHash3 || hashes.DropboxContentHash);
+        }
+
+        internal static Color GetAccentColor(Theme theme)
+        {
+            return GetAccentColor(theme, !Fluent.IsDark);
+        }
+
+        private static Color GetAccentColor(Theme theme, bool light)
+        {
+            switch (theme)
+            {
+                case Theme.Amber: return light ? Color.FromArgb(134, 106, 27) : Color.FromArgb(216, 188, 112);
+                case Theme.Jade: return light ? Color.FromArgb(63, 118, 88) : Color.FromArgb(134, 185, 154);
+                case Theme.Ruby: return light ? Color.FromArgb(157, 74, 83) : Color.FromArgb(217, 146, 154);
+                case Theme.Silver: return light ? Color.FromArgb(104, 104, 104) : Color.FromArgb(178, 178, 178);
+                case Theme.Azurite: return light ? Color.FromArgb(49, 95, 140) : Color.FromArgb(141, 182, 217);
+                default: return light ? Color.FromArgb(114, 80, 143) : Color.FromArgb(185, 161, 212);
+            }
+        }
+
+        private static Color GetAccentHoverColor(Theme theme, bool light)
+        {
+            switch (theme)
+            {
+                case Theme.Amber: return light ? Color.FromArgb(109, 86, 21) : Color.FromArgb(228, 206, 146);
+                case Theme.Jade: return light ? Color.FromArgb(49, 94, 69) : Color.FromArgb(154, 201, 172);
+                case Theme.Ruby: return light ? Color.FromArgb(129, 59, 68) : Color.FromArgb(230, 170, 176);
+                case Theme.Silver: return light ? Color.FromArgb(84, 84, 84) : Color.FromArgb(197, 197, 197);
+                case Theme.Azurite: return light ? Color.FromArgb(39, 78, 115) : Color.FromArgb(162, 197, 228);
+                default: return light ? Color.FromArgb(94, 64, 120) : Color.FromArgb(201, 183, 222);
+            }
         }
 
         internal static void InitializePalette()
@@ -81,35 +112,11 @@ namespace Hashing
             if (CurrentOptions == null)
                 CurrentOptions = new SettingsJson();
 
-            switch (CurrentOptions.Color)
-            {
-                case Theme.Amber:
-                    ForegroundColor = Color.FromArgb(195, 146, 0);
-                    ForegroundAccentColor = Color.FromArgb(171, 128, 0);
-                    break;
-                case Theme.Jade:
-                    ForegroundColor = Color.FromArgb(70, 175, 105);
-                    ForegroundAccentColor = Color.FromArgb(61, 153, 92);
-                    break;
-                case Theme.Ruby:
-                    ForegroundColor = Color.FromArgb(205, 22, 39);
-                    ForegroundAccentColor = Color.FromArgb(155, 17, 30);
-                    break;
-                case Theme.Silver:
-                    ForegroundColor = Color.Gray;
-                    ForegroundAccentColor = Color.DimGray;
-                    break;
-                case Theme.Azurite:
-                    ForegroundColor = Color.FromArgb(0, 127, 255);
-                    ForegroundAccentColor = Color.FromArgb(0, 111, 223);
-                    break;
-                default:
-                    ForegroundColor = Color.FromArgb(153, 102, 204);
-                    ForegroundAccentColor = Color.FromArgb(134, 89, 179);
-                    break;
-            }
-
+            // Refresh first so System appearance is resolved before selecting the accent variant.
             Fluent.RefreshPalette();
+            bool light = !Fluent.IsDark;
+            ForegroundColor = GetAccentColor(CurrentOptions.Color, light);
+            ForegroundAccentColor = GetAccentHoverColor(CurrentOptions.Color, light);
             BackgroundColor = Fluent.Background;
         }
 
@@ -249,14 +256,13 @@ namespace Hashing
                 Appearance = AppearanceMode.Dark,
                 HashOptions = new HashOptions
                 {
-                    SHA1 = true,
                     SHA256 = true
                 },
                 LowerCasing = false,
                 TrayIcon = false,
                 HighPriority = false,
                 CRC32Decimal = false,
-                ActiveHash = 1,
+                ActiveHash = 3,
                 StayOnTop = false,
                 SingleInstance = true,
                 WindowLocation = null,
@@ -279,8 +285,8 @@ namespace Hashing
                 CurrentOptions.LanguageCode = LanguageCode.EN;
             if (CurrentOptions.HashOptions == null)
                 CurrentOptions.HashOptions = CreateDefaultSettings().HashOptions;
-            if (CurrentOptions.ActiveHash < 0 || CurrentOptions.ActiveHash > 9)
-                CurrentOptions.ActiveHash = 1;
+            if (CurrentOptions.ActiveHash < 1 || CurrentOptions.ActiveHash > 12)
+                CurrentOptions.ActiveHash = 3;
             if (CurrentOptions.WindowSize.Width < 320 || CurrentOptions.WindowSize.Height < 240)
                 CurrentOptions.WindowSize = new Size(960, 700);
             if (CurrentOptions.WindowState != FormWindowState.Normal &&

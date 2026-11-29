@@ -13,5 +13,7 @@
         public string SHA3_256 { get; set; }
         public string SHA3_384 { get; set; }
         public string SHA3_512 { get; set; }
+        public string XXHash3 { get; set; }
+        public string DropboxContentHash { get; set; }
     }
 }

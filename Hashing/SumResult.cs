@@ -19,6 +19,8 @@ namespace Hashing
         public string SHA3_256 { get; set; }
         public string SHA3_384 { get; set; }
         public string SHA3_512 { get; set; }
+        public string XXHash3 { get; set; }
+        public string DropboxContentHash { get; set; }
 
         public SumResult()
         {
@@ -37,6 +39,8 @@ namespace Hashing
             if (!string.IsNullOrEmpty(SHA3_256)) SHA3_256 = SHA3_256.ToLowerInvariant();
             if (!string.IsNullOrEmpty(SHA3_384)) SHA3_384 = SHA3_384.ToLowerInvariant();
             if (!string.IsNullOrEmpty(SHA3_512)) SHA3_512 = SHA3_512.ToLowerInvariant();
+            if (!string.IsNullOrEmpty(XXHash3)) XXHash3 = XXHash3.ToLowerInvariant();
+            if (!string.IsNullOrEmpty(DropboxContentHash)) DropboxContentHash = DropboxContentHash.ToLowerInvariant();
         }
 
         public void ConvertToUpperCasing()
@@ -51,6 +55,8 @@ namespace Hashing
             if (!string.IsNullOrEmpty(SHA3_256)) SHA3_256 = SHA3_256.ToUpperInvariant();
             if (!string.IsNullOrEmpty(SHA3_384)) SHA3_384 = SHA3_384.ToUpperInvariant();
             if (!string.IsNullOrEmpty(SHA3_512)) SHA3_512 = SHA3_512.ToUpperInvariant();
+            if (!string.IsNullOrEmpty(XXHash3)) XXHash3 = XXHash3.ToUpperInvariant();
+            if (!string.IsNullOrEmpty(DropboxContentHash)) DropboxContentHash = DropboxContentHash.ToUpperInvariant();
         }
 
         public void ConvertCRC32ToDecimal()

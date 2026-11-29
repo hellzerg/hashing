@@ -35,7 +35,9 @@
         CRC32,
         SHA3_256,
         SHA3_384,
-        SHA3_512
+        SHA3_512,
+        XXHash3,
+        DropboxContentHash
     }
 
     public enum LanguageCode

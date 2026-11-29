@@ -41,9 +41,31 @@
   <ItemGroup>
     <Reference Include="Crc32.NET, Version=1.0.0.0, Culture=neutral, PublicKeyToken=dc0b95cf99bf4e99, processorArchitecture=MSIL">
       <HintPath>..\packages\Crc32.NET.2.1.0\lib\net40\Crc32.NET.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>..\packages\Newtonsoft.Json.13.0.4\lib\net45\Newtonsoft.Json.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Buffers">
+      <HintPath>..\packages\System.Buffers.4.5.1\lib\net461\System.Buffers.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.IO.Hashing">
+      <HintPath>..\packages\System.IO.Hashing.8.0.0\lib\net462\System.IO.Hashing.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Memory">
+      <HintPath>..\packages\System.Memory.4.5.5\lib\net461\System.Memory.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Numerics.Vectors">
+      <HintPath>..\packages\System.Numerics.Vectors.4.5.0\lib\net46\System.Numerics.Vectors.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Runtime.CompilerServices.Unsafe">
+      <HintPath>..\packages\System.Runtime.CompilerServices.Unsafe.6.0.0\lib\net461\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
+      <Private>False</Private>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
@@ -60,6 +82,7 @@
   <ItemGroup>
     <Compile Include="Controls\Fluent.cs" />
     <Compile Include="Controls\FluentMessageBox.cs" />
+    <Compile Include="Controls\NativeFolderPicker.cs" />
     <Compile Include="Controls\MoonList.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -97,6 +120,13 @@
     <Compile Include="EmbeddedAssembly.cs" />
     <Compile Include="Enums.cs" />
     <Compile Include="HashOptions.cs" />
+    <Compile Include="PathUtilities.cs" />
+    <Compile Include="HashingIgnore.cs" />
+    <Compile Include="FileScanService.cs" />
+    <Compile Include="HashAlgorithmCatalog.cs" />
+    <Compile Include="DirectoryComparisonService.cs" />
+    <Compile Include="CommandLine.cs" />
+    <Compile Include="Forms\DirectoryCompareForm.cs" />
     <Compile Include="Forms\MainForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -120,6 +150,7 @@
     <Compile Include="Security\ChecksumManifestService.cs" />
     <Compile Include="Security\AuthenticodeService.cs" />
     <Compile Include="Security\CertificateService.cs" />
+    <Compile Include="UpdateService.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="ShellIntegration.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
@@ -134,6 +165,8 @@
     <Compile Include="Controls\MoonMenuRenderer.cs" />
     <Compile Include="TopMostMessageBox.cs" />
     <Compile Include="Utilities.cs" />
+    <Compile Include="XXHash3Algorithm.cs" />
+    <Compile Include="DropboxContentHashAlgorithm.cs" />
     <EmbeddedResource Include="Forms\AboutForm.resx">
       <DependentUpon>AboutForm.cs</DependentUpon>
     </EmbeddedResource>
@@ -179,9 +212,30 @@
     <None Include="app.manifest" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="Newtonsoft.Json.dll" />
     <None Include="Resources\hashing.png" />
-    <EmbeddedResource Include="Crc32.NET.dll" />
+    <EmbeddedResource Include="EmbeddedDlls\Newtonsoft.Json.dll" Condition="Exists('EmbeddedDlls\Newtonsoft.Json.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.Newtonsoft.Json.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="EmbeddedDlls\Crc32.NET.dll" Condition="Exists('EmbeddedDlls\Crc32.NET.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.Crc32.NET.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="EmbeddedDlls\System.Runtime.CompilerServices.Unsafe.dll" Condition="Exists('EmbeddedDlls\System.Runtime.CompilerServices.Unsafe.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.System.Runtime.CompilerServices.Unsafe.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="EmbeddedDlls\System.Numerics.Vectors.dll" Condition="Exists('EmbeddedDlls\System.Numerics.Vectors.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.System.Numerics.Vectors.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="EmbeddedDlls\System.Buffers.dll" Condition="Exists('EmbeddedDlls\System.Buffers.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.System.Buffers.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="EmbeddedDlls\System.Memory.dll" Condition="Exists('EmbeddedDlls\System.Memory.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.System.Memory.dll</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="EmbeddedDlls\System.IO.Hashing.dll" Condition="Exists('EmbeddedDlls\System.IO.Hashing.dll')">
+      <LogicalName>Hashing.EmbeddedDlls.System.IO.Hashing.dll</LogicalName>
+    </EmbeddedResource>
+    <None Include="EmbeddedDlls\README.md" />
+    <None Include="EmbeddedDlls\.gitkeep" />
     <Content Include="hashing.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

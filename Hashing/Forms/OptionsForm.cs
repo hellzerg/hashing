@@ -11,6 +11,8 @@ namespace Hashing
         private FluentLabel _appearanceLabel;
         private FluentLabel _generalSettingsLabel;
         private MoonCheck chkExplorerContextMenu;
+        private MoonCheck chkXXHash3;
+        private MoonCheck chkDropboxContentHash;
         private Card _hashesCard;
         private Card _generalSettingsCard;
         private MoonRadio _appearanceSystem;
@@ -43,6 +45,7 @@ namespace Hashing
             {
                 BuildModernLayout();
                 LoadSettings();
+                UpdateAccentSwatches();
                 Translate();
             }
             finally
@@ -92,6 +95,7 @@ namespace Hashing
             _appearanceLabel.Text = Options.TranslationList["labelAppearance"].ToString();
             _generalSettingsLabel.Text = Options.TranslationList["labelSettings"].ToString();
             chkExplorerContextMenu.Text = Options.TranslationList["chkExplorerContextMenu"].ToString();
+            chkDropboxContentHash.Text = Options.TranslationList["hashDropboxContent"].ToString();
             _appearanceSystem.Text = Options.TranslationList["appearanceSystem"].ToString();
             _appearanceLight.Text = Options.TranslationList["appearanceLight"].ToString();
             _appearanceDark.Text = Options.TranslationList["appearanceDark"].ToString();
@@ -109,18 +113,18 @@ namespace Hashing
 
         private void BuildModernLayout()
         {
-            ClientSize = new Size(S(780), S(550));
-            MinimumSize = new Size(S(796), S(589));
+            ClientSize = new Size(S(880), S(550));
+            MinimumSize = new Size(S(896), S(589));
 
-            SetLogicalBounds(panel1, 16, 14, 358, 196);
-            SetLogicalBounds(panel2, 398, 14, 366, 196);
+            SetLogicalBounds(panel1, 16, 14, 458, 196);
+            SetLogicalBounds(panel2, 494, 14, 370, 196);
             panel1.BorderStyle = BorderStyle.None;
             panel2.BorderStyle = BorderStyle.None;
 
             _hashesCard = new Card { Name = "hashesCard", Radius = 10 };
             _generalSettingsCard = new Card { Name = "generalSettingsCard", Radius = 10 };
-            SetLogicalBounds(_hashesCard, 16, 224, 358, 258);
-            SetLogicalBounds(_generalSettingsCard, 398, 224, 366, 258);
+            SetLogicalBounds(_hashesCard, 16, 224, 458, 258);
+            SetLogicalBounds(_generalSettingsCard, 494, 224, 370, 258);
             Controls.Add(_hashesCard);
             Controls.Add(_generalSettingsCard);
 
@@ -128,7 +132,7 @@ namespace Hashing
             label27.Font = Fluent.UiSemibold(11f);
             label27.TextAlign = ContentAlignment.MiddleLeft;
             label27.Tag = Options.ThemeFlag;
-            SetLogicalBounds(label27, 12, 10, 330, 28);
+            SetLogicalBounds(label27, 12, 10, 430, 28);
 
             MoonRadio[] accentRadios = { rAmethyst, rAmber, rRuby, rJade, rAzurite, rSilver };
             foreach (MoonRadio radio in accentRadios)
@@ -139,19 +143,14 @@ namespace Hashing
                 radio.UseVisualStyleBackColor = false;
             }
 
-            SetLogicalBounds(rAmethyst, 18, 42, 150, 30);
-            SetLogicalBounds(rAmber, 184, 42, 150, 30);
-            SetLogicalBounds(rRuby, 18, 74, 150, 30);
-            SetLogicalBounds(rJade, 184, 74, 150, 30);
-            SetLogicalBounds(rAzurite, 18, 106, 150, 30);
-            SetLogicalBounds(rSilver, 184, 106, 150, 30);
+            SetLogicalBounds(rAmethyst, 18, 42, 200, 30);
+            SetLogicalBounds(rAmber, 238, 42, 200, 30);
+            SetLogicalBounds(rRuby, 18, 74, 200, 30);
+            SetLogicalBounds(rJade, 238, 74, 200, 30);
+            SetLogicalBounds(rAzurite, 18, 106, 200, 30);
+            SetLogicalBounds(rSilver, 238, 106, 200, 30);
 
-            rAmethyst.SwatchColor = Color.FromArgb(153, 102, 204);
-            rAmber.SwatchColor = Color.FromArgb(195, 146, 0);
-            rRuby.SwatchColor = Color.FromArgb(205, 22, 39);
-            rJade.SwatchColor = Color.FromArgb(70, 175, 105);
-            rAzurite.SwatchColor = Color.FromArgb(0, 127, 255);
-            rSilver.SwatchColor = Color.Gray;
+            UpdateAccentSwatches();
 
             _appearanceLabel = new FluentLabel
             {
@@ -168,12 +167,12 @@ namespace Hashing
                 Name = "appearanceGroup",
                 BackColor = Color.Transparent,
                 Location = new Point(S(104), S(147)),
-                Size = new Size(S(242), S(34))
+                Size = new Size(S(330), S(34))
             };
 
-            _appearanceSystem = CreateAppearanceOption("appearanceSystem", "System", 0, 82);
-            _appearanceLight = CreateAppearanceOption("appearanceLight", "Light", 82, 80);
-            _appearanceDark = CreateAppearanceOption("appearanceDark", "Dark", 162, 80);
+            _appearanceSystem = CreateAppearanceOption("appearanceSystem", "System", 0, 110);
+            _appearanceLight = CreateAppearanceOption("appearanceLight", "Light", 110, 110);
+            _appearanceDark = CreateAppearanceOption("appearanceDark", "Dark", 220, 110);
             appearanceGroup.Controls.AddRange(new Control[] { _appearanceSystem, _appearanceLight, _appearanceDark });
             panel1.Controls.Add(_appearanceLabel);
             panel1.Controls.Add(appearanceGroup);
@@ -203,7 +202,7 @@ namespace Hashing
             lbl88.Font = Fluent.UiSemibold(11f);
             lbl88.TextAlign = ContentAlignment.MiddleLeft;
             lbl88.Tag = Options.ThemeFlag;
-            SetLogicalBounds(lbl88, 14, 10, 330, 28);
+            SetLogicalBounds(lbl88, 14, 10, 430, 28);
             _hashesCard.Controls.Add(lbl88);
 
             _generalSettingsLabel = new FluentLabel
@@ -227,21 +226,40 @@ namespace Hashing
             };
             chkExplorerContextMenu.CheckedChanged += chkExplorerContextMenu_CheckedChanged;
 
-            Control[] firstHashColumn = { chkMD5, chkSHA1, chkSHA384, chkSHA32, chkSHA35 };
-            Control[] secondHashColumn = { chkCRC32, chkSHA256, chkSHA512, chkSHA33, chkRIPEMD160 };
-            for (int row = 0; row < 5; row++)
+            chkXXHash3 = new MoonCheck
+            {
+                Name = "chkXXHash3",
+                AutoSize = false,
+                Text = "xxHash3"
+            };
+            chkXXHash3.CheckedChanged += chkXXHash3_CheckedChanged;
+
+            chkDropboxContentHash = new MoonCheck
+            {
+                Name = "chkDropboxContentHash",
+                AutoSize = false,
+                Text = Options.TranslationList["hashDropboxContent"].ToString()
+            };
+            chkDropboxContentHash.CheckedChanged += chkDropboxContentHash_CheckedChanged;
+
+            Control[] firstHashColumn = { chkMD5, chkSHA1, chkSHA384, chkSHA32, chkSHA35, chkXXHash3 };
+            Control[] secondHashColumn = { chkCRC32, chkSHA256, chkSHA512, chkSHA33, chkRIPEMD160, chkDropboxContentHash };
+            for (int row = 0; row < firstHashColumn.Length; row++)
             {
                 Control left = firstHashColumn[row];
                 left.AutoSize = false;
                 left.Font = Fluent.Ui(9.5f);
-                left.SetBounds(S(18), S(48 + row * 32), S(150), S(30));
+                left.SetBounds(S(18), S(48 + row * 32), S(185), S(30));
                 _hashesCard.Controls.Add(left);
 
-                Control right = secondHashColumn[row];
-                right.AutoSize = false;
-                right.Font = Fluent.Ui(9.5f);
-                right.SetBounds(S(178), S(48 + row * 32), S(160), S(30));
-                _hashesCard.Controls.Add(right);
+                if (row < secondHashColumn.Length)
+                {
+                    Control right = secondHashColumn[row];
+                    right.AutoSize = false;
+                    right.Font = Fluent.Ui(9.5f);
+                    right.SetBounds(S(218), S(48 + row * 32), S(220), S(30));
+                    _hashesCard.Controls.Add(right);
+                }
             }
 
             Control[] settingsControls = { chkLower, chkCRCFormat, chkSingleInstance, chkStayOnTop, chkTray, chkHigh, chkExplorerContextMenu };
@@ -256,8 +274,18 @@ namespace Hashing
                 _generalSettingsCard.Controls.Add(control);
             }
 
-            SetLogicalBounds(okbtn, 612, 500, 152, 34);
+            SetLogicalBounds(okbtn, 712, 500, 152, 34);
             okbtn.Tag = "primary";
+        }
+
+        private void UpdateAccentSwatches()
+        {
+            rAmethyst.SwatchColor = Options.GetAccentColor(Theme.Amethyst);
+            rAmber.SwatchColor = Options.GetAccentColor(Theme.Amber);
+            rRuby.SwatchColor = Options.GetAccentColor(Theme.Ruby);
+            rJade.SwatchColor = Options.GetAccentColor(Theme.Jade);
+            rAzurite.SwatchColor = Options.GetAccentColor(Theme.Azurite);
+            rSilver.SwatchColor = Options.GetAccentColor(Theme.Silver);
         }
 
         private MoonRadio CreateAppearanceOption(string name, string text, int x, int width)
@@ -287,6 +315,7 @@ namespace Hashing
                 : AppearanceMode.Dark;
 
             Options.InitializePalette();
+            UpdateAccentSwatches();
             try
             {
                 Options.ApplyTheme(this);
@@ -312,6 +341,7 @@ namespace Hashing
 
             Options.CurrentOptions.Color = theme;
             Options.InitializePalette();
+            UpdateAccentSwatches();
             Options.ApplyTheme(this);
             Options.ApplyTheme(_main);
             Fluent.CompletePaletteChange();
@@ -357,6 +387,8 @@ namespace Hashing
             chkSHA32.Checked = Options.CurrentOptions.HashOptions.SHA3_256;
             chkSHA33.Checked = Options.CurrentOptions.HashOptions.SHA3_384;
             chkSHA35.Checked = Options.CurrentOptions.HashOptions.SHA3_512;
+            chkXXHash3.Checked = Options.CurrentOptions.HashOptions.XXHash3;
+            chkDropboxContentHash.Checked = Options.CurrentOptions.HashOptions.DropboxContentHash;
 
             chkLower.Checked = Options.CurrentOptions.LowerCasing;
             chkTray.Checked = Options.CurrentOptions.TrayIcon;
@@ -630,6 +662,18 @@ namespace Hashing
         private void chkSHA35_CheckedChanged(object sender, EventArgs e)
         {
             Options.CurrentOptions.HashOptions.SHA3_512 = chkSHA35.Checked;
+            HashesChanged = true;
+        }
+
+        private void chkXXHash3_CheckedChanged(object sender, EventArgs e)
+        {
+            Options.CurrentOptions.HashOptions.XXHash3 = chkXXHash3.Checked;
+            HashesChanged = true;
+        }
+
+        private void chkDropboxContentHash_CheckedChanged(object sender, EventArgs e)
+        {
+            Options.CurrentOptions.HashOptions.DropboxContentHash = chkDropboxContentHash.Checked;
             HashesChanged = true;
         }
 

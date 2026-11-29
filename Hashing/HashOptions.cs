@@ -15,5 +15,7 @@ namespace Hashing
         public bool SHA3_256 { get; set; }
         public bool SHA3_384 { get; set; }
         public bool SHA3_512 { get; set; }
+        public bool XXHash3 { get; set; }
+        public bool DropboxContentHash { get; set; }
     }
 }

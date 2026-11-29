@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -12,6 +13,7 @@ namespace Hashing
         private enum HashExportFormat
         {
             Json,
+            JsonRelative,
             Csv,
             Text,
             Md5,
@@ -29,6 +31,7 @@ namespace Hashing
                 : SumResult.Sums.Where(item => item != null && !string.IsNullOrWhiteSpace(item.File)).ToArray();
             bool hasResults = results.Length > 0;
             _exportJsonMenuItem.Enabled = hasResults;
+            _exportJsonRelativeMenuItem.Enabled = hasResults;
             _exportCsvMenuItem.Enabled = hasResults;
             _exportTxtMenuItem.Enabled = hasResults;
             _exportMd5MenuItem.Enabled = HasCompleteHash(results, item => item.MD5);
@@ -70,10 +73,13 @@ namespace Hashing
                     filter = "SHA-256 checksum (*.sha256)|*.sha256";
                     extension = "sha256";
                     break;
-                default:
+                case HashExportFormat.Json:
+                case HashExportFormat.JsonRelative:
                     filter = "JSON file (*.json)|*.json";
                     extension = "json";
                     break;
+                default:
+                    throw new ArgumentOutOfRangeException("format");
             }
 
             using (SaveFileDialog dialog = new SaveFileDialog())
@@ -116,10 +122,19 @@ namespace Hashing
                         case HashExportFormat.Sha256:
                             WriteChecksumManifest(outputPath, results, item => item.SHA256, 64);
                             break;
-                        default:
-                            File.WriteAllText(outputPath, JsonConvert.SerializeObject(results, Formatting.Indented,
+                        case HashExportFormat.Json:
+                        case HashExportFormat.JsonRelative:
+                        {
+                            bool useRelativePaths = format == HashExportFormat.JsonRelative;
+                            SumResult[] jsonResults = useRelativePaths
+                                ? CreateJsonExportResults(results, outputPath)
+                                : results;
+                            File.WriteAllText(outputPath, JsonConvert.SerializeObject(jsonResults, Formatting.Indented,
                                 new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }), new UTF8Encoding(false));
                             break;
+                        }
+                        default:
+                            throw new ArgumentOutOfRangeException("format");
                     }
                 }
                 catch (Exception ex)
@@ -132,6 +147,70 @@ namespace Hashing
             }
         }
 
+        private static SumResult[] CreateJsonExportResults(SumResult[] results, string outputPath)
+        {
+            string manifestDirectory = Path.GetDirectoryName(Path.GetFullPath(outputPath));
+            if (string.IsNullOrWhiteSpace(manifestDirectory))
+                throw new IOException("The export directory is invalid.");
+
+            return results.Select(item => new SumResult
+            {
+                File = GetRelativeOrAbsolutePath(manifestDirectory, item.File),
+                MD5 = item.MD5,
+                SHA1 = item.SHA1,
+                SHA256 = item.SHA256,
+                SHA384 = item.SHA384,
+                SHA512 = item.SHA512,
+                CRC32 = item.CRC32,
+                RIPEMD160 = item.RIPEMD160,
+                SHA3_256 = item.SHA3_256,
+                SHA3_384 = item.SHA3_384,
+                SHA3_512 = item.SHA3_512,
+                XXHash3 = item.XXHash3,
+                DropboxContentHash = item.DropboxContentHash
+            }).ToArray();
+        }
+
+        private static string GetRelativeOrAbsolutePath(string manifestDirectory, string filePath)
+        {
+            string basePath = Path.GetFullPath(manifestDirectory);
+            string targetPath = Path.GetFullPath(filePath);
+            string baseRoot = Path.GetPathRoot(basePath);
+            string targetRoot = Path.GetPathRoot(targetPath);
+            if (string.IsNullOrEmpty(baseRoot) || string.IsNullOrEmpty(targetRoot))
+                throw new IOException("A path root could not be determined.");
+
+            // Relative paths cannot cross volume roots (including different UNC shares).
+            if (!string.Equals(baseRoot, targetRoot, StringComparison.OrdinalIgnoreCase))
+                return targetPath;
+
+            string[] baseSegments = GetPathSegments(basePath.Substring(baseRoot.Length));
+            string[] targetSegments = GetPathSegments(targetPath.Substring(targetRoot.Length));
+
+            int commonSegmentCount = 0;
+            int maxCommonSegments = Math.Min(baseSegments.Length, targetSegments.Length);
+            while (commonSegmentCount < maxCommonSegments &&
+                string.Equals(baseSegments[commonSegmentCount], targetSegments[commonSegmentCount], StringComparison.OrdinalIgnoreCase))
+            {
+                commonSegmentCount++;
+            }
+
+            List<string> relativeSegments = new List<string>();
+            for (int i = commonSegmentCount; i < baseSegments.Length; i++)
+                relativeSegments.Add("..");
+            for (int i = commonSegmentCount; i < targetSegments.Length; i++)
+                relativeSegments.Add(targetSegments[i]);
+
+            return relativeSegments.Count == 0
+                ? "."
+                : string.Join(Path.DirectorySeparatorChar.ToString(), relativeSegments);
+        }
+
+        private static string[] GetPathSegments(string path)
+        {
+            return path.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries);
+        }
 
         private static bool HasCompleteHash(SumResult[] results, Func<SumResult, string> selector)
         {
@@ -231,7 +310,7 @@ namespace Hashing
             string[] headers =
             {
                 "File", "MD5", "SHA1", "SHA256", "SHA384", "SHA512", "CRC32",
-                "RIPEMD160", "SHA3-256", "SHA3-384", "SHA3-512"
+                "RIPEMD160", "SHA3-256", "SHA3-384", "SHA3-512", "xxHash3", "Dropbox Content Hash"
             };
 
             using (StreamWriter writer = new StreamWriter(path, false, new UTF8Encoding(true)))
@@ -243,7 +322,7 @@ namespace Hashing
                     {
                         result.File, result.MD5, result.SHA1, result.SHA256, result.SHA384,
                         result.SHA512, result.CRC32, result.RIPEMD160, result.SHA3_256,
-                        result.SHA3_384, result.SHA3_512
+                        result.SHA3_384, result.SHA3_512, result.XXHash3, result.DropboxContentHash
                     };
                     writer.WriteLine(string.Join(",", values.Select(EscapeCsv)));
                 }
@@ -267,6 +346,8 @@ namespace Hashing
                     WriteHash(writer, "SHA3-256", result.SHA3_256);
                     WriteHash(writer, "SHA3-384", result.SHA3_384);
                     WriteHash(writer, "SHA3-512", result.SHA3_512);
+                    WriteHash(writer, "xxHash3", result.XXHash3);
+                    WriteHash(writer, "Dropbox Content Hash", result.DropboxContentHash);
                     writer.WriteLine();
                 }
             }

@@ -8,6 +8,8 @@ namespace Hashing
     public sealed partial class CompareForm : Form
     {
         InputBox _expectedInput;
+        private MoonCheck chkXXHash3;
+        private MoonCheck chkDropboxContentHash;
         public CompareForm()
         {
             InitializeComponent();
@@ -47,8 +49,28 @@ namespace Hashing
             panel1.Height = 66;
             panel1.BorderStyle = BorderStyle.None;
 
-            Control[] firstRow = { chkMD5, chkSHA1, chkSHA256, chkSHA384, chkSHA512 };
-            Control[] secondRow = { chkCRC32, chkRIPEMD160, chkSHA32, chkSHA33, chkSHA35 };
+            chkXXHash3 = new MoonCheck
+            {
+                Name = "chkXXHash3",
+                AutoSize = true,
+                Font = Fluent.Ui(10f),
+                Text = "xxHash3"
+            };
+            chkXXHash3.CheckedChanged += chkXXHash3_CheckedChanged;
+            panel1.Controls.Add(chkXXHash3);
+
+            chkDropboxContentHash = new MoonCheck
+            {
+                Name = "chkDropboxContentHash",
+                AutoSize = true,
+                Font = Fluent.Ui(10f),
+                Text = Options.TranslationList["hashDropboxContent"].ToString()
+            };
+            chkDropboxContentHash.CheckedChanged += chkDropboxContentHash_CheckedChanged;
+            panel1.Controls.Add(chkDropboxContentHash);
+
+            Control[] firstRow = { chkMD5, chkSHA1, chkSHA256, chkSHA384, chkSHA512, chkXXHash3 };
+            Control[] secondRow = { chkCRC32, chkRIPEMD160, chkSHA32, chkSHA33, chkSHA35, chkDropboxContentHash };
             LayoutAlgorithmRow(firstRow, 7);
             LayoutAlgorithmRow(secondRow, 35);
 
@@ -156,6 +178,8 @@ namespace Hashing
             //}
 
             chkSHA35.Checked = Options.CurrentOptions.HashOptions.SHA3_512;
+            chkXXHash3.Checked = Options.CurrentOptions.HashOptions.XXHash3;
+            chkDropboxContentHash.Checked = Options.CurrentOptions.HashOptions.DropboxContentHash;
             chkSHA33.Checked = Options.CurrentOptions.HashOptions.SHA3_384;
             chkSHA32.Checked = Options.CurrentOptions.HashOptions.SHA3_256;
             chkRIPEMD160.Checked = Options.CurrentOptions.HashOptions.RIPEMD160;
@@ -190,7 +214,9 @@ namespace Hashing
                     (chkRIPEMD160.Checked && string.Equals(x.RIPEMD160, expected, StringComparison.OrdinalIgnoreCase)) ||
                     (chkSHA32.Checked && string.Equals(x.SHA3_256, expected, StringComparison.OrdinalIgnoreCase)) ||
                     (chkSHA33.Checked && string.Equals(x.SHA3_384, expected, StringComparison.OrdinalIgnoreCase)) ||
-                    (chkSHA35.Checked && string.Equals(x.SHA3_512, expected, StringComparison.OrdinalIgnoreCase));
+                    (chkSHA35.Checked && string.Equals(x.SHA3_512, expected, StringComparison.OrdinalIgnoreCase)) ||
+                    (chkXXHash3.Checked && string.Equals(x.XXHash3, expected, StringComparison.OrdinalIgnoreCase)) ||
+                    (chkDropboxContentHash.Checked && string.Equals(x.DropboxContentHash, expected, StringComparison.OrdinalIgnoreCase));
 
                 if (match && addedFiles.Add(x.File))
                     resultBox.Items.Add(x.File);
@@ -289,6 +315,16 @@ namespace Hashing
         private void chkSHA35_CheckedChanged(object sender, EventArgs e)
         {
             if (chkSHA35.Checked) Options.CurrentOptions.ActiveHash = 10;
+        }
+
+        private void chkXXHash3_CheckedChanged(object sender, EventArgs e)
+        {
+            if (chkXXHash3.Checked) Options.CurrentOptions.ActiveHash = 11;
+        }
+
+        private void chkDropboxContentHash_CheckedChanged(object sender, EventArgs e)
+        {
+            if (chkDropboxContentHash.Checked) Options.CurrentOptions.ActiveHash = 12;
         }
 
         private void resultBox_DoubleClick(object sender, EventArgs e)

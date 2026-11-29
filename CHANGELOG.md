@@ -1,3 +1,12 @@
+﻿## [4.1] - 2026-11-29
+New: a command-line interface for hashing files, verifying manifests, and comparing directories.
+New: directory comparison to identify modified, missing, additional, and identical files.
+New: .hashingignore support to exclude files and folders from hashing and comparison.
+New: Dropbox Content Hash support for verifying files against Dropbox metadata.
+New: optional relative paths when exporting JSON manifests.
+New: automatic update notifications with an option to download and install new releases.
+New: xxHash3 as an additional hashing algorithm.
+
 ## [4.0] - 2026-11-24
 - New: Complete visual overhaul
 - New: Certificate inspector
@@ -117,4 +126,13 @@
 - Major bug fixes
 
 ## [1.0] - 2016-11-24
-- Initial release 
+- Initial release
+
+
+
+## UI and update improvements
+
+- Fixed directory comparison folder-picker sizing and alignment.
+- Replaced the native algorithm ComboBox with the existing Fluent `MoonSelect` control.
+- Added a non-blocking startup update check with a Fluent prompt linking to official GitHub Releases.
+- Replaced automatic executable download/replacement with an explicit browser hand-off.

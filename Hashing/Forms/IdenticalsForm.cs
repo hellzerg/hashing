@@ -62,6 +62,8 @@ namespace Hashing
             if (Options.CurrentOptions.HashOptions.SHA3_256) boxSelectHash.Items.Add("SHA3-256");
             if (Options.CurrentOptions.HashOptions.SHA3_384) boxSelectHash.Items.Add("SHA3-384");
             if (Options.CurrentOptions.HashOptions.SHA3_512) boxSelectHash.Items.Add("SHA3-512");
+            if (Options.CurrentOptions.HashOptions.XXHash3) boxSelectHash.Items.Add("xxHash3");
+            if (Options.CurrentOptions.HashOptions.DropboxContentHash) boxSelectHash.Items.Add(Options.TranslationList["hashDropboxContent"].ToString());
         }
 
         private void Copy()
@@ -157,6 +159,8 @@ namespace Hashing
                 case HashCode.SHA3_256: return item => item.SHA3_256;
                 case HashCode.SHA3_384: return item => item.SHA3_384;
                 case HashCode.SHA3_512: return item => item.SHA3_512;
+                case HashCode.XXHash3: return item => item.XXHash3;
+                case HashCode.DropboxContentHash: return item => item.DropboxContentHash;
                 default: return null;
             }
         }
@@ -237,6 +241,17 @@ namespace Hashing
 
                 case "SHA3-512":
                     ListIdenticals(HashCode.SHA3_512);
+                    break;
+
+                case "xxHash3":
+                    ListIdenticals(HashCode.XXHash3);
+                    break;
+
+                case "Dropbox Content Hash":
+                case "Dropbox-Inhaltshash":
+                case "Hash περιεχομένου Dropbox":
+                case "Dropbox 内容哈希":
+                    ListIdenticals(HashCode.DropboxContentHash);
                     break;
             }
 
