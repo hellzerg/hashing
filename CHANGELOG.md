@@ -1,11 +1,11 @@
 ﻿## [4.1] - 2026-11-29
-New: a command-line interface for hashing files, verifying manifests, and comparing directories.
-New: directory comparison to identify modified, missing, additional, and identical files.
-New: .hashingignore support to exclude files and folders from hashing and comparison.
-New: Dropbox Content Hash support for verifying files against Dropbox metadata.
-New: optional relative paths when exporting JSON manifests.
-New: automatic update notifications with an option to download and install new releases.
-New: xxHash3 as an additional hashing algorithm.
+- New: a command-line interface for hashing files, verifying manifests, and comparing directories.
+- New: directory comparison to identify modified, missing, additional, and identical files.
+- New: .hashingignore support to exclude files and folders from hashing and comparison.
+- New: Dropbox Content Hash support for verifying files against Dropbox metadata.
+- New: optional relative paths when exporting JSON manifests.
+- New: automatic update notifications with an option to download and install new releases.
+- New: xxHash3 as an additional hashing algorithm.
 
 ## [4.0] - 2026-11-24
 - New: Complete visual overhaul
