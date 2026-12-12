@@ -40,7 +40,7 @@ jobs:
           }
 
           $source = Join-Path $env:GITHUB_WORKSPACE 'Hashing\bin\Release\Hashing.exe'
-          $destination = Join-Path $env:GITHUB_WORKSPACE "Hashing-$($env:RELEASE_TAG).exe"
+          $destination = Join-Path $env:GITHUB_WORKSPACE "Hashing.exe"
 
           if (-not (Test-Path -LiteralPath $source)) {
             throw "Build output not found: $source"
