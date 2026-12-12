@@ -18,7 +18,7 @@ namespace Hashing
 
         // Enter current version here
         internal readonly static int Major = 4;
-        internal readonly static int Minor = 2;
+        internal readonly static int Minor = 3;
 
         /* END OF VERSION PROPERTIES */
 

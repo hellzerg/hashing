@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Diagnostics;
 using System.Windows.Forms;
+using Newtonsoft.Json.Linq;
 
 namespace Hashing
 {
@@ -23,6 +24,9 @@ namespace Hashing
         private bool _isInitializing;
         private bool _settingsSaveWarningShown;
         private string _dpiConfigurationReadError;
+        private static readonly object TranslationFallbackLock = new object();
+        private static JObject _englishFallbackTranslations;
+        private static bool _englishFallbackLoadAttempted;
 
         internal static bool HashesChanged;
         internal static bool CasingChanged;
@@ -79,35 +83,35 @@ namespace Hashing
 
             _settingsSaveWarningShown = true;
             FluentMessageBox.Show(this,
-                Options.TranslationList["settingsSaveFailed"].ToString().Replace("{ERROR}", error),
-                Options.TranslationList["fileOperationErrorsTitle"].ToString(),
+                GetTranslationText("settingsSaveFailed").Replace("{ERROR}", error),
+                GetTranslationText("fileOperationErrorsTitle"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         private void Translate()
         {
-            label27.Text = Options.TranslationList["label27"].ToString();
-            lbl88.Text = Options.TranslationList["lbl88"].ToString();
-            chkLower.Text = Options.TranslationList["chkLower"].ToString();
-            chkCRCFormat.Text = Options.TranslationList["chkCRCFormat"].ToString();
-            chkSingleInstance.Text = Options.TranslationList["chkSingleInstance"].ToString();
-            chkStayOnTop.Text = Options.TranslationList["chkStayOnTop"].ToString();
-            chkTray.Text = Options.TranslationList["chkTray"].ToString();
-            chkHigh.Text = Options.TranslationList["chkHigh"].ToString();
-            okbtn.Text = Options.TranslationList["button7"].ToString();
-            label3.Text = Options.TranslationList["label3"].ToString();
-            this.Text = Options.TranslationList["btnOptions"].ToString();
-            _appearanceLabel.Text = Options.TranslationList["labelAppearance"].ToString();
-            _generalSettingsLabel.Text = Options.TranslationList["labelSettings"].ToString();
-            chkExplorerContextMenu.Text = Options.TranslationList["chkExplorerContextMenu"].ToString();
-            chkHighDpi.Text = Options.TranslationList["chkHighDpi"].ToString();
+            label27.Text = GetTranslationText("label27");
+            lbl88.Text = GetTranslationText("lbl88");
+            chkLower.Text = GetTranslationText("chkLower");
+            chkCRCFormat.Text = GetTranslationText("chkCRCFormat");
+            chkSingleInstance.Text = GetTranslationText("chkSingleInstance");
+            chkStayOnTop.Text = GetTranslationText("chkStayOnTop");
+            chkTray.Text = GetTranslationText("chkTray");
+            chkHigh.Text = GetTranslationText("chkHigh");
+            okbtn.Text = GetTranslationText("button7");
+            label3.Text = GetTranslationText("label3");
+            this.Text = GetTranslationText("btnOptions");
+            _appearanceLabel.Text = GetTranslationText("labelAppearance");
+            _generalSettingsLabel.Text = GetTranslationText("labelSettings");
+            chkExplorerContextMenu.Text = GetTranslationText("chkExplorerContextMenu", "File Explorer context menu");
+            chkHighDpi.Text = GetTranslationText("chkHighDpi", "Enable high-DPI support");
             _optionsToolTip.SetToolTip(chkHighDpi, string.IsNullOrEmpty(_dpiConfigurationReadError)
-                ? Options.TranslationList["dpiSupportDescription"].ToString()
-                : Options.TranslationList["dpiConfigUpdateFailed"].ToString().Replace("{ERROR}", _dpiConfigurationReadError));
-            chkDropboxContentHash.Text = Options.TranslationList["hashDropboxContent"].ToString();
-            _appearanceSystem.Text = Options.TranslationList["appearanceSystem"].ToString();
-            _appearanceLight.Text = Options.TranslationList["appearanceLight"].ToString();
-            _appearanceDark.Text = Options.TranslationList["appearanceDark"].ToString();
+                ? GetTranslationText("dpiSupportDescription", "Improves scaling on high-resolution and multi-monitor displays. Restart Hashing to apply changes.")
+                : GetTranslationText("dpiConfigUpdateFailed").Replace("{ERROR}", _dpiConfigurationReadError));
+            chkDropboxContentHash.Text = GetTranslationText("hashDropboxContent", "Dropbox Content Hash");
+            _appearanceSystem.Text = GetTranslationText("appearanceSystem");
+            _appearanceLight.Text = GetTranslationText("appearanceLight");
+            _appearanceDark.Text = GetTranslationText("appearanceDark");
         }
 
         private int S(int value)
@@ -118,6 +122,83 @@ namespace Hashing
         private void SetLogicalBounds(Control control, int x, int y, int width, int height)
         {
             control.SetBounds(S(x), S(y), S(width), S(height));
+        }
+
+        private static string GetTranslationText(string key, string fallback = null)
+        {
+            JObject translations = GetTranslationObject();
+            string value = ReadTranslation(translations, key);
+            if (!string.IsNullOrWhiteSpace(value))
+                return value;
+
+            // Older language resources may not contain newly introduced UI strings.
+            // Fall back to the embedded English resource instead of dereferencing a
+            // null dynamic value and preventing the Options window from opening.
+            JObject english = GetEnglishFallbackTranslations();
+            value = ReadTranslation(english, key);
+            if (!string.IsNullOrWhiteSpace(value))
+                return value;
+
+            return string.IsNullOrWhiteSpace(fallback) ? key : fallback;
+        }
+
+        private static JObject GetEnglishFallbackTranslations()
+        {
+            if (_englishFallbackLoadAttempted)
+                return _englishFallbackTranslations;
+
+            lock (TranslationFallbackLock)
+            {
+                if (_englishFallbackLoadAttempted)
+                    return _englishFallbackTranslations;
+
+                try
+                {
+                    _englishFallbackTranslations = JObject.Parse(Properties.Resources.EN);
+                }
+                catch
+                {
+                    _englishFallbackTranslations = null;
+                }
+                finally
+                {
+                    _englishFallbackLoadAttempted = true;
+                }
+            }
+
+            return _englishFallbackTranslations;
+        }
+
+        private static JObject GetTranslationObject()
+        {
+            try
+            {
+                object source = Options.TranslationList;
+                JObject translations = source as JObject;
+                if (translations != null)
+                    return translations;
+
+                Options.LoadTranslation();
+                source = Options.TranslationList;
+                return source as JObject;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string ReadTranslation(JObject translations, string key)
+        {
+            if (translations == null || string.IsNullOrEmpty(key))
+                return null;
+
+            JToken token;
+            if (!translations.TryGetValue(key, StringComparison.Ordinal, out token) ||
+                token == null || token.Type == JTokenType.Null)
+                return null;
+
+            return token.Type == JTokenType.String ? token.Value<string>() : token.ToString();
         }
 
         private void BuildModernLayout()
@@ -230,7 +311,7 @@ namespace Hashing
             {
                 Name = "chkExplorerContextMenu",
                 AutoSize = false,
-                Text = Options.TranslationList["chkExplorerContextMenu"].ToString(),
+                Text = GetTranslationText("chkExplorerContextMenu", "File Explorer context menu"),
                 Style = CheckStyle.Switch
             };
             chkExplorerContextMenu.CheckedChanged += chkExplorerContextMenu_CheckedChanged;
@@ -239,11 +320,11 @@ namespace Hashing
             {
                 Name = "chkHighDpi",
                 AutoSize = false,
-                Text = Options.TranslationList["chkHighDpi"].ToString(),
+                Text = GetTranslationText("chkHighDpi", "Enable high-DPI support"),
                 Style = CheckStyle.Switch
             };
             chkHighDpi.CheckedChanged += chkHighDpi_CheckedChanged;
-            _optionsToolTip.SetToolTip(chkHighDpi, Options.TranslationList["dpiSupportDescription"].ToString());
+            _optionsToolTip.SetToolTip(chkHighDpi, GetTranslationText("dpiSupportDescription", "Improves scaling on high-resolution and multi-monitor displays. Restart Hashing to apply changes."));
 
             chkXXHash3 = new MoonCheck
             {
@@ -257,7 +338,7 @@ namespace Hashing
             {
                 Name = "chkDropboxContentHash",
                 AutoSize = false,
-                Text = Options.TranslationList["hashDropboxContent"].ToString()
+                Text = GetTranslationText("hashDropboxContent", "Dropbox Content Hash")
             };
             chkDropboxContentHash.CheckedChanged += chkDropboxContentHash_CheckedChanged;
 
@@ -544,7 +625,7 @@ namespace Hashing
             }
 
             FluentMessageBox.Show(this,
-                Options.TranslationList["highPriorityFailed"].ToString().Replace("{ERROR}", error),
+                GetTranslationText("highPriorityFailed").Replace("{ERROR}", error),
                 "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
@@ -587,7 +668,7 @@ namespace Hashing
             try
             {
                 if (chkExplorerContextMenu.Checked)
-                    ShellIntegration.RegisterContextMenu(Options.TranslationList["shellContextMenuVerb"].ToString());
+                    ShellIntegration.RegisterContextMenu(GetTranslationText("shellContextMenuVerb"));
                 else
                     ShellIntegration.UnregisterContextMenu();
             }
@@ -604,7 +685,7 @@ namespace Hashing
                 }
 
                 FluentMessageBox.Show(this,
-                    Options.TranslationList["shellContextMenuFailed"].ToString().Replace("{ERROR}", ex.Message),
+                    GetTranslationText("shellContextMenuFailed").Replace("{ERROR}", ex.Message),
                     "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -616,12 +697,12 @@ namespace Hashing
 
             try
             {
-                ShellIntegration.RegisterContextMenu(Options.TranslationList["shellContextMenuVerb"].ToString());
+                ShellIntegration.RegisterContextMenu(GetTranslationText("shellContextMenuVerb"));
             }
             catch (Exception ex)
             {
                 FluentMessageBox.Show(this,
-                    Options.TranslationList["shellContextMenuFailed"].ToString().Replace("{ERROR}", ex.Message),
+                    GetTranslationText("shellContextMenuFailed").Replace("{ERROR}", ex.Message),
                     "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -646,8 +727,8 @@ namespace Hashing
                 finally { _isInitializing = false; }
 
                 FluentMessageBox.Show(this,
-                    Options.TranslationList["dpiConfigUpdateFailed"].ToString().Replace("{ERROR}", error),
-                    Options.TranslationList["dpiRestartTitle"].ToString(),
+                    GetTranslationText("dpiConfigUpdateFailed").Replace("{ERROR}", error),
+                    GetTranslationText("dpiRestartTitle"),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -656,8 +737,8 @@ namespace Hashing
                 return;
 
             DialogResult restart = FluentMessageBox.Show(this,
-                Options.TranslationList["dpiRestartPrompt"].ToString(),
-                Options.TranslationList["dpiRestartTitle"].ToString(),
+                GetTranslationText("dpiRestartPrompt"),
+                GetTranslationText("dpiRestartTitle"),
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
             if (restart != DialogResult.Yes)
@@ -667,8 +748,8 @@ namespace Hashing
             if (!_main.TryRestartForDpiChange(out restartError))
             {
                 FluentMessageBox.Show(this,
-                    Options.TranslationList["dpiRestartFailed"].ToString().Replace("{ERROR}", restartError),
-                    Options.TranslationList["dpiRestartTitle"].ToString(),
+                    GetTranslationText("dpiRestartFailed").Replace("{ERROR}", restartError),
+                    GetTranslationText("dpiRestartTitle"),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
