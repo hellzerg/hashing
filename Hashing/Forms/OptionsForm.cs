@@ -13,6 +13,8 @@ namespace Hashing
         private MoonCheck chkExplorerContextMenu;
         private MoonCheck chkXXHash3;
         private MoonCheck chkDropboxContentHash;
+        private MoonCheck chkHighDpi;
+        private readonly ToolTip _optionsToolTip;
         private Card _hashesCard;
         private Card _generalSettingsCard;
         private MoonRadio _appearanceSystem;
@@ -20,6 +22,7 @@ namespace Hashing
         private MoonRadio _appearanceDark;
         private bool _isInitializing;
         private bool _settingsSaveWarningShown;
+        private string _dpiConfigurationReadError;
 
         internal static bool HashesChanged;
         internal static bool CasingChanged;
@@ -29,6 +32,8 @@ namespace Hashing
         {
             InitializeComponent();
             _main = main;
+            _optionsToolTip = new ToolTip();
+            FormClosed += (sender, args) => _optionsToolTip.Dispose();
             _isInitializing = true;
 
             HashesChanged = false;
@@ -95,6 +100,10 @@ namespace Hashing
             _appearanceLabel.Text = Options.TranslationList["labelAppearance"].ToString();
             _generalSettingsLabel.Text = Options.TranslationList["labelSettings"].ToString();
             chkExplorerContextMenu.Text = Options.TranslationList["chkExplorerContextMenu"].ToString();
+            chkHighDpi.Text = Options.TranslationList["chkHighDpi"].ToString();
+            _optionsToolTip.SetToolTip(chkHighDpi, string.IsNullOrEmpty(_dpiConfigurationReadError)
+                ? Options.TranslationList["dpiSupportDescription"].ToString()
+                : Options.TranslationList["dpiConfigUpdateFailed"].ToString().Replace("{ERROR}", _dpiConfigurationReadError));
             chkDropboxContentHash.Text = Options.TranslationList["hashDropboxContent"].ToString();
             _appearanceSystem.Text = Options.TranslationList["appearanceSystem"].ToString();
             _appearanceLight.Text = Options.TranslationList["appearanceLight"].ToString();
@@ -226,6 +235,16 @@ namespace Hashing
             };
             chkExplorerContextMenu.CheckedChanged += chkExplorerContextMenu_CheckedChanged;
 
+            chkHighDpi = new MoonCheck
+            {
+                Name = "chkHighDpi",
+                AutoSize = false,
+                Text = Options.TranslationList["chkHighDpi"].ToString(),
+                Style = CheckStyle.Switch
+            };
+            chkHighDpi.CheckedChanged += chkHighDpi_CheckedChanged;
+            _optionsToolTip.SetToolTip(chkHighDpi, Options.TranslationList["dpiSupportDescription"].ToString());
+
             chkXXHash3 = new MoonCheck
             {
                 Name = "chkXXHash3",
@@ -262,12 +281,12 @@ namespace Hashing
                 }
             }
 
-            Control[] settingsControls = { chkLower, chkCRCFormat, chkSingleInstance, chkStayOnTop, chkTray, chkHigh, chkExplorerContextMenu };
+            Control[] settingsControls = { chkLower, chkCRCFormat, chkSingleInstance, chkStayOnTop, chkTray, chkHigh, chkExplorerContextMenu, chkHighDpi };
             for (int i = 0; i < settingsControls.Length; i++)
             {
                 Control control = settingsControls[i];
                 control.AutoSize = false;
-                control.SetBounds(S(16), S(48 + i * 28), S(334), S(26));
+                control.SetBounds(S(16), S(46 + i * 25), S(334), S(25));
                 control.Font = Fluent.Ui(9.5f);
                 MoonCheck toggle = control as MoonCheck;
                 if (toggle != null) toggle.Style = CheckStyle.Switch;
@@ -397,6 +416,19 @@ namespace Hashing
             chkStayOnTop.Checked = Options.CurrentOptions.StayOnTop;
             chkSingleInstance.Checked = Options.CurrentOptions.SingleInstance;
             chkExplorerContextMenu.Checked = ShellIntegration.IsRegistered();
+
+            bool highDpiEnabled;
+            string dpiReadError;
+            if (DpiAwarenessConfiguration.TryGetEnabled(out highDpiEnabled, out dpiReadError))
+            {
+                chkHighDpi.Enabled = true;
+                chkHighDpi.Checked = highDpiEnabled;
+            }
+            else
+            {
+                _dpiConfigurationReadError = dpiReadError;
+                chkHighDpi.Enabled = false;
+            }
 
             if (Options.CurrentOptions.LanguageCode == LanguageCode.EN) radioEnglish.Checked = true;
             if (Options.CurrentOptions.LanguageCode == LanguageCode.EL) radioHellenic.Checked = true;
@@ -597,6 +629,48 @@ namespace Hashing
         private void chkStayOnTop_CheckedChanged(object sender, EventArgs e)
         {
             Options.CurrentOptions.StayOnTop = chkStayOnTop.Checked;
+        }
+
+        private void chkHighDpi_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_isInitializing || chkHighDpi == null)
+                return;
+
+            bool requestedValue = chkHighDpi.Checked;
+            bool changed;
+            string error;
+            if (!DpiAwarenessConfiguration.TrySetEnabled(requestedValue, out changed, out error))
+            {
+                _isInitializing = true;
+                try { chkHighDpi.Checked = !requestedValue; }
+                finally { _isInitializing = false; }
+
+                FluentMessageBox.Show(this,
+                    Options.TranslationList["dpiConfigUpdateFailed"].ToString().Replace("{ERROR}", error),
+                    Options.TranslationList["dpiRestartTitle"].ToString(),
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!changed)
+                return;
+
+            DialogResult restart = FluentMessageBox.Show(this,
+                Options.TranslationList["dpiRestartPrompt"].ToString(),
+                Options.TranslationList["dpiRestartTitle"].ToString(),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+
+            if (restart != DialogResult.Yes)
+                return;
+
+            string restartError;
+            if (!_main.TryRestartForDpiChange(out restartError))
+            {
+                FluentMessageBox.Show(this,
+                    Options.TranslationList["dpiRestartFailed"].ToString().Replace("{ERROR}", restartError),
+                    Options.TranslationList["dpiRestartTitle"].ToString(),
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void radioEnglish_Click(object sender, EventArgs e)

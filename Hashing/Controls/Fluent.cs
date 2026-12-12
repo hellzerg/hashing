@@ -353,6 +353,7 @@ namespace Hashing
             internal const string Add = "\uE710";
             internal const string Edit = "\uE70F";
             internal const string Delete = "\uE74D";
+            internal const string Remove = "\uE738";
             internal const string Copy = "\uE8C8";
             internal const string Contact = "\uE77B";
             internal const string Key = "\uE8D7";

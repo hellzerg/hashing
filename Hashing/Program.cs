@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
@@ -34,6 +35,8 @@ namespace Hashing
         [STAThread]
         static void Main(string[] args)
         {
+            args = WaitForPreviousProcessExit(args);
+
             // Register and load embedded dependencies before either entry point runs.
             // The console commands use the same executable and hashing engine as the GUI.
             AppDomain.CurrentDomain.AssemblyResolve += new ResolveEventHandler(CurrentDomain_AssemblyResolve);
@@ -107,6 +110,33 @@ namespace Hashing
             }
         }
 
+
+        private static string[] WaitForPreviousProcessExit(string[] args)
+        {
+            if (args == null || args.Length != 2 ||
+                !string.Equals(args[0], "--restart-after", StringComparison.OrdinalIgnoreCase))
+                return args ?? new string[0];
+
+            int previousProcessId;
+            if (!int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out previousProcessId) || previousProcessId <= 0)
+                return new string[0];
+
+            try
+            {
+                using (Process previousProcess = Process.GetProcessById(previousProcessId))
+                    previousProcess.WaitForExit();
+            }
+            catch (ArgumentException)
+            {
+                // The previous instance already exited before this process started waiting.
+            }
+            catch (InvalidOperationException)
+            {
+                // The process has already terminated.
+            }
+
+            return new string[0];
+        }
 
         private static void LoadEmbeddedAssemblies()
         {

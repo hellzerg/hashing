@@ -262,7 +262,8 @@ namespace Hashing
             int dpi = DeviceDpi;
             Fluent.SetMenuGlyph(copyToolStripMenuItem, Fluent.Glyphs.Copy, dpi);
             Fluent.SetMenuGlyph(toolStripMenuItem4, Fluent.Glyphs.View, dpi);
-            Fluent.SetMenuGlyph(removeToolStripMenuItem, Fluent.Glyphs.Delete, dpi);
+            removeToolStripMenuItem.Image = null;
+            Fluent.SetMenuGlyph(removeToolStripMenuItem, Fluent.Glyphs.Remove, dpi);
             Fluent.SetMenuGlyph(toolStripMenuItem1, Fluent.Glyphs.Shield, dpi);
             Fluent.SetMenuGlyph(toolStripMenuItem2, Fluent.Glyphs.Search, dpi);
             Fluent.SetMenuGlyph(toolStripMenuItem3, Fluent.Glyphs.Search, dpi);
@@ -342,9 +343,9 @@ namespace Hashing
                 Dictionary<string, string> translationList = Options.TranslationList.ToObject<Dictionary<string, string>>();
                 restoreToolStripMenuItem.Text = Options.TranslationList["restoreToolStripMenuItem"];
                 exitToolStripMenuItem.Text = Options.TranslationList["exitToolStripMenuItem"];
-                copyToolStripMenuItem.Text = Options.TranslationList["copyToolStripMenuItem"];
+                copyToolStripMenuItem.Text = Options.TranslationList["copyFilePathToolStripMenuItem"];
                 toolStripMenuItem4.Text = Options.TranslationList["toolStripMenuItem4"];
-                removeToolStripMenuItem.Text = Options.TranslationList["removeToolStripMenuItem"];
+                removeToolStripMenuItem.Text = Options.TranslationList["removeFromListToolStripMenuItem"];
                 toolStripMenuItem1.Text = Options.TranslationList["toolStripMenuItem1"];
                 toolStripMenuItem2.Text = Options.TranslationList["toolStripMenuItem2"];
                 toolStripMenuItem3.Text = Options.TranslationList["toolStripMenuItem3"];
@@ -530,14 +531,32 @@ namespace Hashing
             DuplicateHashMatch hashMatch = selectedNode.Tag as DuplicateHashMatch;
             if (hashMatch != null)
             {
-                Utilities.CopyToClipboard(hashMatch.Hash, true);
+                if (!string.IsNullOrWhiteSpace(hashMatch.Hash))
+                    Utilities.CopyToClipboard(hashMatch.Hash, true);
                 return;
             }
 
             DuplicateGroupInfo group = selectedNode.Tag as DuplicateGroupInfo;
             if (group != null)
             {
-                Utilities.CopyToClipboard(group.Hash, true);
+                // A duplicate group can have a matching value for several enabled algorithms.
+                // Copy every available algorithm/value pair instead of silently choosing the first.
+                StringBuilder hashes = new StringBuilder();
+                foreach (DuplicateHashMatch match in group.HashMatches)
+                {
+                    if (match == null || string.IsNullOrWhiteSpace(match.Hash))
+                        continue;
+
+                    if (hashes.Length > 0)
+                        hashes.Append(Environment.NewLine);
+
+                    hashes.Append(match.AlgorithmName)
+                        .Append(": ")
+                        .Append(match.Hash);
+                }
+
+                if (hashes.Length > 0)
+                    Utilities.CopyToClipboard(hashes.ToString(), true);
                 return;
             }
 
@@ -561,6 +580,27 @@ namespace Hashing
                 text.Append(node.Text).Append(Environment.NewLine);
 
             Utilities.CopyToClipboard(text.ToString(), true);
+        }
+
+        private string GetCopyMenuText(MoonTreeNode selectedNode)
+        {
+            if (selectedNode == null)
+                return Convert.ToString(Options.TranslationList["copyFilePathToolStripMenuItem"]);
+
+            if (selectedNode.Tag is DuplicateGroupInfo)
+                return Convert.ToString(Options.TranslationList["copyHashesToolStripMenuItem"]);
+
+            if (selectedNode.Tag is DuplicateHashMatch ||
+                (selectedNode.Nodes.Count == 0 && selectedNode.Parent != null &&
+                 selectedNode.Parent.Tag is FileNodeInfo))
+            {
+                return Convert.ToString(Options.TranslationList["copyHashToolStripMenuItem"]);
+            }
+
+            if (GetNodeSumResult(selectedNode) != null)
+                return Convert.ToString(Options.TranslationList["copyFilePathToolStripMenuItem"]);
+
+            return Convert.ToString(Options.TranslationList["copyHashToolStripMenuItem"]);
         }
 
         private void Remove()
@@ -1098,7 +1138,12 @@ namespace Hashing
         private void HelperMenu_Opening(object sender, System.ComponentModel.CancelEventArgs e)
         {
             MoonTreeNode selectedNode = SumView.SelectedNode;
-            removeToolStripMenuItem.Enabled = selectedNode != null && !(selectedNode.Tag is DuplicateGroupInfo) && !(selectedNode.Tag is DuplicateHashMatch);
+            copyToolStripMenuItem.Text = GetCopyMenuText(selectedNode);
+            removeToolStripMenuItem.Text = Convert.ToString(Options.TranslationList["removeFromListToolStripMenuItem"]);
+
+            removeToolStripMenuItem.Enabled = selectedNode != null &&
+                !(selectedNode.Tag is DuplicateGroupInfo) &&
+                !(selectedNode.Tag is DuplicateHashMatch);
             copyToolStripMenuItem.Enabled = selectedNode != null;
             toolStripMenuItem4.Enabled = selectedNode != null;
         }
@@ -2211,6 +2256,39 @@ namespace Hashing
                 e.Cancel = true;
                 trayIcon.Visible = true;
                 this.Hide();
+            }
+        }
+
+        internal bool TryRestartForDpiChange(out string error)
+        {
+            try
+            {
+                ProcessStartInfo startInfo = new ProcessStartInfo
+                {
+                    FileName = Application.ExecutablePath,
+                    Arguments = "--restart-after " + Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture),
+                    WorkingDirectory = Application.StartupPath,
+                    UseShellExecute = true
+                };
+
+                using (Process restartProcess = Process.Start(startInfo))
+                {
+                    if (restartProcess == null)
+                        throw new InvalidOperationException("The restart process could not be started.");
+                }
+
+                _allowExit = true;
+                if (trayIcon != null)
+                    trayIcon.Visible = false;
+
+                Application.Exit();
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
             }
         }
 

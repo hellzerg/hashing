@@ -126,13 +126,16 @@
     <Compile Include="HashAlgorithmCatalog.cs" />
     <Compile Include="DirectoryComparisonService.cs" />
     <Compile Include="CommandLine.cs" />
-    <Compile Include="Forms\DirectoryCompareForm.cs" />
+    <Compile Include="Forms\DirectoryCompareForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
     <Compile Include="Forms\MainForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Forms\MainForm.Designer.cs">
       <DependentUpon>MainForm.cs</DependentUpon>
     </Compile>
+    <Compile Include="DpiAwarenessConfiguration.cs" />
     <Compile Include="Options.cs" />
     <Compile Include="Forms\OptionsForm.cs">
       <SubType>Form</SubType>
