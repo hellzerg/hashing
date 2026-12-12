@@ -1,4 +1,7 @@
-﻿## [4.2] - 2026-12-12
+## [4.3] - 2026-12-12
+- Fix: Crash when opening Options
+
+## [4.2] - 2026-12-12
 - New: Enable DPI-support v2 in Options
 - New: Quick actions added in Certificate Generator
 - Improved: Context menu action names
