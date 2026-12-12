@@ -82,6 +82,8 @@ namespace Hashing
 
     internal static class CertificateService
     {
+        internal const int MaximumValidityDays = 7305;
+
         private const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
         private const string ClientAuthenticationOid = "1.3.6.1.5.5.7.3.2";
         private const string CodeSigningOid = "1.3.6.1.5.5.7.3.3";
@@ -96,7 +98,7 @@ namespace Hashing
                 throw new ArgumentException("A common name is required.", nameof(options));
             if (options.KeySize != 2048 && options.KeySize != 3072 && options.KeySize != 4096)
                 throw new ArgumentOutOfRangeException(nameof(options.KeySize));
-            if (options.ValidityDays < 1 || options.ValidityDays > 3650)
+            if (options.ValidityDays < 1 || options.ValidityDays > MaximumValidityDays)
                 throw new ArgumentOutOfRangeException(nameof(options.ValidityDays));
 
             using (RSA rsa = RSA.Create())

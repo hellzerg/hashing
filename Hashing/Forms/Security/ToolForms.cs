@@ -731,8 +731,8 @@ namespace Hashing
     {
         private readonly FluentTextBox _commonName;
         private readonly FluentTextBox _alternativeNames;
-        private readonly MoonSelect _purpose;
-        private readonly MoonSelect _keySize;
+        private readonly MoonRadio[] _purposeOptions;
+        private readonly MoonRadio[] _keySizeOptions;
         private readonly FluentTextBox _validity;
         private readonly FluentTextBox _password;
         private readonly FluentTextBox _confirmPassword;
@@ -741,7 +741,7 @@ namespace Hashing
         internal CertificateGeneratorForm()
         {
             Text = ToolText.Get("certificateGeneratorTitle", "Certificate generator");
-            ToolFormChrome.Configure(this, new Size(760, 760), new Size(650, 650));
+            ToolFormChrome.Configure(this, new Size(800, 840), new Size(650, 650));
 
             TableLayoutPanel layout = new TableLayoutPanel
             {
@@ -756,28 +756,34 @@ namespace Hashing
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
-            for (int row = 2; row < 7; row++)
-                layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 142));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
 
             _commonName = new FluentTextBox { Font = Fluent.Ui(9.5f) };
             _alternativeNames = new FluentTextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Fluent.Ui(9.5f) };
             InputBox commonNameInput = ToolFormChrome.CreateTextInput(_commonName);
             InputBox alternativeNamesInput = ToolFormChrome.CreateTextInput(_alternativeNames, true);
-            _purpose = new MoonSelect { Dock = DockStyle.Fill, Margin = new Padding(0, 5, 0, 5) };
-            _purpose.Items.AddRange(new object[]
-            {
-                ToolText.Get("certificatePurposeServer", "TLS server authentication"),
-                ToolText.Get("certificatePurposeClient", "TLS client authentication"),
-                ToolText.Get("certificatePurposeBoth", "TLS server + client authentication"),
-                ToolText.Get("certificatePurposeCodeSigning", "Code signing"),
-                ToolText.Get("certificatePurposeGeneral", "General purpose")
-            });
-            _purpose.SelectedIndex = 0;
 
-            _keySize = new MoonSelect { Dock = DockStyle.Fill, Margin = new Padding(0, 5, 0, 5) };
-            _keySize.Items.AddRange(new object[] { "2048", "3072", "4096" });
-            _keySize.SelectedIndex = 1;
+            _purposeOptions = new[]
+            {
+                CreatePurposeOption("certificatePurposeServer", "TLS server authentication", true),
+                CreatePurposeOption("certificatePurposeClient", "TLS client authentication", false),
+                CreatePurposeOption("certificatePurposeBoth", "TLS server + client authentication", false),
+                CreatePurposeOption("certificatePurposeCodeSigning", "Code signing", false),
+                CreatePurposeOption("certificatePurposeGeneral", "General purpose", false)
+            };
+            _keySizeOptions = new[]
+            {
+                CreateKeySizeOption(2048, false),
+                CreateKeySizeOption(3072, true),
+                CreateKeySizeOption(4096, false)
+            };
+            Control purposeSelector = CreatePurposeSelector(_purposeOptions);
+            Control keySizeSelector = CreateKeySizeSelector(_keySizeOptions);
             _validity = new FluentTextBox
             {
                 MaxLength = 4,
@@ -785,7 +791,26 @@ namespace Hashing
                 Font = Fluent.Ui(9.5f)
             };
             InputBox validityInput = ToolFormChrome.CreateTextInput(_validity);
+            validityInput.Dock = DockStyle.None;
+            validityInput.Size = new Size(100, 38);
+            validityInput.Margin = new Padding(0, 3, 8, 3);
             _validity.KeyPress += Validity_KeyPress;
+
+            FlowLayoutPanel validityControls = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                AutoSize = false,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty,
+                BackColor = Fluent.Surface
+            };
+            validityControls.Controls.Add(validityInput);
+            validityControls.Controls.Add(CreateValidityPresetButton("certificateValidity1Year", "1 year", 1, 72));
+            validityControls.Controls.Add(CreateValidityPresetButton("certificateValidity5Years", "5 years", 5, 78));
+            validityControls.Controls.Add(CreateValidityPresetButton("certificateValidity10Years", "10 years", 10, 82));
+            validityControls.Controls.Add(CreateValidityPresetButton("certificateValidity20Years", "20 years", 20, 82));
             _password = new FluentTextBox { UseSystemPasswordChar = true, Font = Fluent.Ui(9.5f) };
             _confirmPassword = new FluentTextBox { UseSystemPasswordChar = true, Font = Fluent.Ui(9.5f) };
             InputBox passwordInput = ToolFormChrome.CreateTextInput(_password);
@@ -802,9 +827,11 @@ namespace Hashing
 
             AddRow(layout, 0, ToolText.Get("certificateCommonName", "Common name (CN)"), commonNameInput);
             AddRow(layout, 1, ToolText.Get("certificateSan", "DNS / IP SANs (one per line)"), alternativeNamesInput);
-            AddRow(layout, 2, ToolText.Get("certificatePurpose", "Purpose"), _purpose);
-            AddRow(layout, 3, ToolText.Get("certificateKeySize", "RSA key size"), _keySize);
-            AddRow(layout, 4, ToolText.Get("certificateValidity", "Validity (days)"), validityInput);
+            layout.Controls.Add(purposeSelector, 0, 2);
+            layout.SetColumnSpan(purposeSelector, 2);
+            layout.Controls.Add(keySizeSelector, 0, 3);
+            layout.SetColumnSpan(keySizeSelector, 2);
+            AddRow(layout, 4, ToolText.Get("certificateValidity", "Validity (days)"), validityControls);
             AddRow(layout, 5, ToolText.Get("certificatePfxPassword", "PFX password (12+ chars)"), passwordInput);
             AddRow(layout, 6, ToolText.Get("certificateConfirmPassword", "Confirm password"), confirmPasswordInput);
             AddRow(layout, 7, ToolText.Get("certificateNote", "Certificate type"), _status);
@@ -828,6 +855,128 @@ namespace Hashing
                 ToolText.Get("certificateGeneratorSubtitle", "Create a self-signed certificate for testing and private environments.")));
             CancelButton = cancel;
             Options.ApplyTheme(this);
+        }
+
+        private static MoonRadio CreatePurposeOption(string key, string fallback, bool selected)
+        {
+            return new MoonRadio
+            {
+                Name = key,
+                Text = ToolText.Get(key, fallback),
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                Style = RadioStyle.Radio,
+                Font = Fluent.Ui(9.5f),
+                UseVisualStyleBackColor = false,
+                BackColor = Fluent.Surface,
+                Checked = selected,
+                Margin = Padding.Empty,
+                AccessibleRole = AccessibleRole.RadioButton
+            };
+        }
+
+        private static MoonRadio CreateKeySizeOption(int keySize, bool selected)
+        {
+            return new MoonRadio
+            {
+                Name = "rsaKeySize" + keySize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Text = keySize.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Tag = keySize,
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                Style = RadioStyle.Segment,
+                Font = Fluent.UiSemibold(9.5f),
+                UseVisualStyleBackColor = false,
+                BackColor = Fluent.Surface,
+                Checked = selected,
+                Margin = new Padding(3, 0, 3, 0),
+                AccessibleRole = AccessibleRole.RadioButton,
+                AccessibleName = keySize.ToString(System.Globalization.CultureInfo.InvariantCulture) + " bit RSA key"
+            };
+        }
+
+        private static Control CreatePurposeSelector(MoonRadio[] options)
+        {
+            TableLayoutPanel selector = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = options.Length + 1,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty,
+                BackColor = Fluent.Surface
+            };
+            selector.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            selector.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+
+            Label heading = CreateSelectorHeading(ToolText.Get("certificatePurpose", "Purpose"));
+            selector.Controls.Add(heading, 0, 0);
+
+            for (int i = 0; i < options.Length; i++)
+            {
+                selector.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+                selector.Controls.Add(options[i], 0, i + 1);
+            }
+
+            return selector;
+        }
+
+        private static Control CreateKeySizeSelector(MoonRadio[] options)
+        {
+            TableLayoutPanel selector = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = options.Length,
+                RowCount = 2,
+                Padding = Padding.Empty,
+                Margin = new Padding(0, 2, 0, 2),
+                BackColor = Fluent.Surface
+            };
+            selector.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+            selector.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            Label heading = CreateSelectorHeading(ToolText.Get("certificateKeySize", "RSA key size"));
+            selector.Controls.Add(heading, 0, 0);
+            selector.SetColumnSpan(heading, options.Length);
+
+            for (int i = 0; i < options.Length; i++)
+            {
+                selector.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / options.Length));
+                selector.Controls.Add(options[i], i, 1);
+            }
+
+            return selector;
+        }
+
+        private static Label CreateSelectorHeading(string text)
+        {
+            return new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = text,
+                Font = Fluent.UiSemibold(9.5f),
+                ForeColor = Fluent.TextSecondary,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty,
+                AutoEllipsis = true
+            };
+        }
+
+        private static int GetCheckedIndex(MoonRadio[] options)
+        {
+            for (int i = 0; i < options.Length; i++)
+            {
+                if (options[i].Checked)
+                    return i;
+            }
+
+            throw new InvalidOperationException("A certificate option must be selected.");
+        }
+
+        private static int GetSelectedKeySize(MoonRadio[] options)
+        {
+            int selectedIndex = GetCheckedIndex(options);
+            return (int)options[selectedIndex].Tag;
         }
 
         private static void AddRow(TableLayoutPanel layout, int row, string caption, Control input)
@@ -870,10 +1019,10 @@ namespace Hashing
             int validityDays;
             if (!int.TryParse(_validity.Text, System.Globalization.NumberStyles.None,
                     System.Globalization.CultureInfo.InvariantCulture, out validityDays) ||
-                validityDays < 1 || validityDays > 3650)
+                validityDays < 1 || validityDays > CertificateService.MaximumValidityDays)
             {
                 FluentMessageBox.Show(this,
-                    ToolText.Get("certificateValidityRange", "Enter a validity period between 1 and 3650 days."),
+                    ToolText.Get("certificateValidityRange", "Enter a validity period between 1 and 7305 days (up to 20 years)."),
                     Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 _validity.Focus();
                 _validity.SelectAll();
@@ -897,14 +1046,14 @@ namespace Hashing
                         Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
                     return;
 
-                CertificatePurpose purpose = GetPurpose(_purpose.SelectedIndex);
+                CertificatePurpose purpose = GetPurpose(GetCheckedIndex(_purposeOptions));
                 CertificateGenerationOptions options = new CertificateGenerationOptions
                 {
                     CommonName = _commonName.Text.Trim(),
                     SubjectAlternativeNames = _alternativeNames.Text.Split(new[] { '\r', '\n', ',', ';' }, StringSplitOptions.RemoveEmptyEntries)
                         .Select(value => value.Trim()).Where(value => value.Length > 0).ToArray(),
                     Purpose = purpose,
-                    KeySize = int.Parse(Convert.ToString(_keySize.SelectedItem), System.Globalization.CultureInfo.InvariantCulture),
+                    KeySize = GetSelectedKeySize(_keySizeOptions),
                     ValidityDays = validityDays
                 };
 
@@ -929,6 +1078,38 @@ namespace Hashing
                     FluentMessageBox.Show(this, ex.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
+        }
+
+        private ModernButton CreateValidityPresetButton(string key, string fallback, int years, int width)
+        {
+            ModernButton button = new ModernButton
+            {
+                Text = ToolText.Get(key, fallback),
+                Variant = ButtonVariant.Secondary,
+                Size = new Size(width, 38),
+                Margin = new Padding(4, 3, 0, 3),
+                Padding = new Padding(6, 0, 6, 0),
+                Font = Fluent.UiSemibold(8.5f),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Tag = years,
+                AccessibleRole = AccessibleRole.PushButton
+            };
+            button.Click += ValidityPreset_Click;
+            return button;
+        }
+
+        private void ValidityPreset_Click(object sender, EventArgs e)
+        {
+            ModernButton button = sender as ModernButton;
+            if (button == null || !(button.Tag is int))
+                return;
+
+            int years = (int)button.Tag;
+            DateTime start = DateTime.UtcNow;
+            int validityDays = (start.AddYears(years) - start).Days;
+            _validity.Text = validityDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _validity.Focus();
+            _validity.SelectionStart = _validity.TextLength;
         }
 
         private static void Validity_KeyPress(object sender, KeyPressEventArgs e)
