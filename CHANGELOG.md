@@ -1,5 +1,6 @@
 ﻿## [4.2] - 2026-12-12
 - New: Enable DPI-support v2 in Options
+- New: Quick actions added in Certificate Generator
 - Improved: Context menu action names
 
 ## [4.1] - 2026-11-29
