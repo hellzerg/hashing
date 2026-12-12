@@ -164,24 +164,13 @@ namespace Hashing
             if (GetBoolean(release["draft"]) || GetBoolean(release["prerelease"]))
                 throw new InvalidDataException("The published version is not a stable release.");
 
-            string expectedAssetName = "Hashing-" + normalizedVersion + ".exe";
+            string versionedAssetName = "Hashing-" + normalizedVersion + ".exe";
             JArray assets = release["assets"] as JArray;
-            JObject asset = null;
-            if (assets != null)
-            {
-                foreach (JToken token in assets)
-                {
-                    JObject candidate = token as JObject;
-                    if (candidate != null && string.Equals(GetString(candidate["name"]), expectedAssetName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        asset = candidate;
-                        break;
-                    }
-                }
-            }
+            JObject asset = FindReleaseAsset(assets, "Hashing.exe", versionedAssetName);
 
             if (asset == null)
-                throw new FileNotFoundException("The release does not contain the expected portable executable: " + expectedAssetName);
+                throw new FileNotFoundException(
+                    "The release does not contain the expected portable executable (Hashing.exe or " + versionedAssetName + ").");
 
             Uri downloadUri;
             if (!Uri.TryCreate(GetString(asset["browser_download_url"]), UriKind.Absolute, out downloadUri) ||
@@ -233,6 +222,29 @@ namespace Hashing
                 catch { }
                 throw;
             }
+        }
+
+        private static JObject FindReleaseAsset(JArray assets, params string[] preferredNames)
+        {
+            if (assets == null || preferredNames == null)
+                return null;
+
+            // Prefer the stable asset name regardless of the order returned by GitHub.
+            // Keep the versioned name as a backwards-compatible fallback.
+            foreach (string preferredName in preferredNames)
+            {
+                foreach (JToken token in assets)
+                {
+                    JObject candidate = token as JObject;
+                    if (candidate != null && string.Equals(
+                        GetString(candidate["name"]), preferredName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return candidate;
+                    }
+                }
+            }
+
+            return null;
         }
 
         private static TimeoutWebClient CreateWebClient()

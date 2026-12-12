@@ -1,4 +1,8 @@
-﻿## [4.1] - 2026-11-29
+﻿## [4.2] - 2026-12-12
+- New: Enable DPI-support v2 in Options
+- Improved: Context menu action names
+
+## [4.1] - 2026-11-29
 - New: a command-line interface for hashing files, verifying manifests, and comparing directories.
 - New: directory comparison to identify modified, missing, additional, and identical files.
 - New: .hashingignore support to exclude files and folders from hashing and comparison.
