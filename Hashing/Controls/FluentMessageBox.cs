@@ -38,6 +38,27 @@ namespace Hashing
             return Show(owner, message, caption, buttons, icon, true);
         }
 
+        internal static DialogResult ShowUpdateChoice(
+            IWin32Window owner,
+            string message,
+            string caption,
+            string updateNowText,
+            string laterText)
+        {
+            List<FluentMessageButtonDefinition> buttons = new List<FluentMessageButtonDefinition>
+            {
+                new FluentMessageButtonDefinition(updateNowText, DialogResult.Yes, true),
+                new FluentMessageButtonDefinition(laterText, DialogResult.Cancel, false)
+            };
+
+            using (FluentMessageDialog dialog = new FluentMessageDialog(
+                message, caption, MessageBoxIcon.Question,
+                (owner as Form)?.TopMost == true, buttons, DialogResult.Cancel))
+            {
+                return owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            }
+        }
+
         static DialogResult Show(IWin32Window owner, string message, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool forceTopMost)
         {
             using (FluentMessageDialog dialog = new FluentMessageDialog(message, caption, buttons, icon, forceTopMost || (owner as Form)?.TopMost == true))
@@ -47,21 +68,22 @@ namespace Hashing
         }
     }
 
+    internal sealed class FluentMessageButtonDefinition
+    {
+        internal readonly string Text;
+        internal readonly DialogResult Result;
+        internal readonly bool Primary;
+
+        internal FluentMessageButtonDefinition(string text, DialogResult result, bool primary)
+        {
+            Text = text ?? string.Empty;
+            Result = result;
+            Primary = primary;
+        }
+    }
+
     internal sealed class FluentMessageDialog : Form
     {
-        sealed class ButtonDefinition
-        {
-            internal readonly string Text;
-            internal readonly DialogResult Result;
-            internal readonly bool Primary;
-
-            internal ButtonDefinition(string text, DialogResult result, bool primary)
-            {
-                Text = text;
-                Result = result;
-                Primary = primary;
-            }
-        }
 
         readonly string _message;
         readonly string _caption;
@@ -73,13 +95,40 @@ namespace Hashing
         readonly Panel _messageViewport;
         readonly MessageIconControl _iconControl;
         readonly List<ModernButton> _actionButtons = new List<ModernButton>(3);
+        readonly IList<FluentMessageButtonDefinition> _customButtons;
+        readonly DialogResult _customCloseResult;
         DialogResult _closeResult = DialogResult.Cancel;
 
         internal FluentMessageDialog(string message, string caption, MessageBoxButtons buttons, MessageBoxIcon icon, bool topMost)
+            : this(message, caption, buttons, icon, topMost, null, DialogResult.Cancel)
+        {
+        }
+
+        internal FluentMessageDialog(
+            string message,
+            string caption,
+            MessageBoxIcon icon,
+            bool topMost,
+            IList<FluentMessageButtonDefinition> customButtons,
+            DialogResult closeResult)
+            : this(message, caption, MessageBoxButtons.YesNoCancel, icon, topMost, customButtons, closeResult)
+        {
+        }
+
+        private FluentMessageDialog(
+            string message,
+            string caption,
+            MessageBoxButtons buttons,
+            MessageBoxIcon icon,
+            bool topMost,
+            IList<FluentMessageButtonDefinition> customButtons,
+            DialogResult closeResult)
         {
             _message = message ?? string.Empty;
             _caption = caption ?? string.Empty;
             _buttons = buttons;
+            _customButtons = customButtons;
+            _customCloseResult = closeResult;
             _hasIcon = icon != MessageBoxIcon.None;
 
             Text = _caption.Length == 0 ? "Hashing" : _caption;
@@ -138,8 +187,8 @@ namespace Hashing
 
         void BuildButtons()
         {
-            List<ButtonDefinition> definitions = GetButtonDefinitions(_buttons);
-            foreach (ButtonDefinition definition in definitions)
+            IList<FluentMessageButtonDefinition> definitions = _customButtons ?? GetButtonDefinitions(_buttons);
+            foreach (FluentMessageButtonDefinition definition in definitions)
             {
                 ModernButton button = new ModernButton
                 {
@@ -162,7 +211,11 @@ namespace Hashing
             if (AcceptButton == null && _actionButtons.Count > 0)
                 AcceptButton = _actionButtons[0];
 
-            if (_buttons == MessageBoxButtons.YesNo)
+            if (_customButtons != null)
+            {
+                _closeResult = _customCloseResult;
+            }
+            else if (_buttons == MessageBoxButtons.YesNo)
                 _closeResult = DialogResult.No;
             else if (_buttons == MessageBoxButtons.AbortRetryIgnore)
                 _closeResult = DialogResult.Abort;
@@ -172,7 +225,7 @@ namespace Hashing
                 _closeResult = DialogResult.OK;
         }
 
-        List<ButtonDefinition> GetButtonDefinitions(MessageBoxButtons buttons)
+        List<FluentMessageButtonDefinition> GetButtonDefinitions(MessageBoxButtons buttons)
         {
             string ok = ButtonText(DialogResult.OK);
             string cancel = ButtonText(DialogResult.Cancel);
@@ -185,17 +238,17 @@ namespace Hashing
             switch (buttons)
             {
                 case MessageBoxButtons.OK:
-                    return new List<ButtonDefinition> { new ButtonDefinition(ok, DialogResult.OK, true) };
+                    return new List<FluentMessageButtonDefinition> { new FluentMessageButtonDefinition(ok, DialogResult.OK, true) };
                 case MessageBoxButtons.OKCancel:
-                    return new List<ButtonDefinition> { new ButtonDefinition(ok, DialogResult.OK, true), new ButtonDefinition(cancel, DialogResult.Cancel, false) };
+                    return new List<FluentMessageButtonDefinition> { new FluentMessageButtonDefinition(ok, DialogResult.OK, true), new FluentMessageButtonDefinition(cancel, DialogResult.Cancel, false) };
                 case MessageBoxButtons.YesNo:
-                    return new List<ButtonDefinition> { new ButtonDefinition(yes, DialogResult.Yes, true), new ButtonDefinition(no, DialogResult.No, false) };
+                    return new List<FluentMessageButtonDefinition> { new FluentMessageButtonDefinition(yes, DialogResult.Yes, true), new FluentMessageButtonDefinition(no, DialogResult.No, false) };
                 case MessageBoxButtons.YesNoCancel:
-                    return new List<ButtonDefinition> { new ButtonDefinition(yes, DialogResult.Yes, true), new ButtonDefinition(no, DialogResult.No, false), new ButtonDefinition(cancel, DialogResult.Cancel, false) };
+                    return new List<FluentMessageButtonDefinition> { new FluentMessageButtonDefinition(yes, DialogResult.Yes, true), new FluentMessageButtonDefinition(no, DialogResult.No, false), new FluentMessageButtonDefinition(cancel, DialogResult.Cancel, false) };
                 case MessageBoxButtons.RetryCancel:
-                    return new List<ButtonDefinition> { new ButtonDefinition(retry, DialogResult.Retry, true), new ButtonDefinition(cancel, DialogResult.Cancel, false) };
+                    return new List<FluentMessageButtonDefinition> { new FluentMessageButtonDefinition(retry, DialogResult.Retry, true), new FluentMessageButtonDefinition(cancel, DialogResult.Cancel, false) };
                 case MessageBoxButtons.AbortRetryIgnore:
-                    return new List<ButtonDefinition> { new ButtonDefinition(abort, DialogResult.Abort, true), new ButtonDefinition(retry, DialogResult.Retry, false), new ButtonDefinition(ignore, DialogResult.Ignore, false) };
+                    return new List<FluentMessageButtonDefinition> { new FluentMessageButtonDefinition(abort, DialogResult.Abort, true), new FluentMessageButtonDefinition(retry, DialogResult.Retry, false), new FluentMessageButtonDefinition(ignore, DialogResult.Ignore, false) };
                 default:
                     throw new ArgumentOutOfRangeException("buttons");
             }

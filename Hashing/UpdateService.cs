@@ -317,8 +317,15 @@ $targetPath = " + target + @"
 $downloadPath = " + download + @"
 $releasePage = " + releasePage + @"
 $targetDirectory = [System.IO.Path]::GetDirectoryName($targetPath)
+$targetName = [System.IO.Path]::GetFileNameWithoutExtension($targetPath)
+$targetExtension = [System.IO.Path]::GetExtension($targetPath)
 $stagedPath = $targetPath + '.new-' + [Guid]::NewGuid().ToString('N')
-$backupPath = $targetPath + '.backup-' + [Guid]::NewGuid().ToString('N')
+$rollbackPath = $targetPath + '.rollback-' + [Guid]::NewGuid().ToString('N')
+$backupPath = Join-Path $targetDirectory ($targetName + '.previous' + $targetExtension)
+$backupTempPath = $backupPath + '.tmp-' + [Guid]::NewGuid().ToString('N')
+$targetConfigPath = $targetPath + '.config'
+$backupConfigPath = $backupPath + '.config'
+$backupConfigTempPath = $backupConfigPath + '.tmp-' + [Guid]::NewGuid().ToString('N')
 $startedProcess = $null
 try {
     $waitUntil = (Get-Date).AddSeconds(90)
@@ -336,14 +343,34 @@ try {
         throw 'The verified update package could not be found.'
     }
 
+    # Keep one immediately previous executable beside the installation so the
+    # update never permanently discards the version the user had before updating.
+    [System.IO.File]::Copy($targetPath, $backupTempPath, $false)
+    if (Test-Path -LiteralPath $backupPath) {
+        Remove-Item -LiteralPath $backupPath -Force
+    }
+    [System.IO.File]::Move($backupTempPath, $backupPath)
+
+    # Keep the matching application configuration beside the previous executable.
+    if (Test-Path -LiteralPath $targetConfigPath -PathType Leaf) {
+        [System.IO.File]::Copy($targetConfigPath, $backupConfigTempPath, $false)
+        if (Test-Path -LiteralPath $backupConfigPath) {
+            Remove-Item -LiteralPath $backupConfigPath -Force
+        }
+        [System.IO.File]::Move($backupConfigTempPath, $backupConfigPath)
+    }
+    elseif (Test-Path -LiteralPath $backupConfigPath) {
+        Remove-Item -LiteralPath $backupConfigPath -Force
+    }
+
     [System.IO.File]::Copy($downloadPath, $stagedPath, $false)
-    [System.IO.File]::Move($targetPath, $backupPath)
+    [System.IO.File]::Move($targetPath, $rollbackPath)
     try {
         [System.IO.File]::Move($stagedPath, $targetPath)
     }
     catch {
-        if (!(Test-Path -LiteralPath $targetPath) -and (Test-Path -LiteralPath $backupPath)) {
-            [System.IO.File]::Move($backupPath, $targetPath)
+        if (!(Test-Path -LiteralPath $targetPath) -and (Test-Path -LiteralPath $rollbackPath)) {
+            [System.IO.File]::Move($rollbackPath, $targetPath)
         }
         throw
     }
@@ -355,17 +382,21 @@ try {
         throw 'The updated application exited immediately after launch.'
     }
 
-    Remove-Item -LiteralPath $backupPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $rollbackPath -Force -ErrorAction SilentlyContinue
+    # Keep $backupPath as the user's one-version rollback copy.
     Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
 }
 catch {
     $message = 'Hashing could not complete the update.' + [Environment]::NewLine + [Environment]::NewLine + $_.Exception.Message
     try {
-        if (Test-Path -LiteralPath $backupPath) {
+        if (Test-Path -LiteralPath $rollbackPath) {
             if (Test-Path -LiteralPath $targetPath) {
                 Remove-Item -LiteralPath $targetPath -Force
             }
-            [System.IO.File]::Move($backupPath, $targetPath)
+            [System.IO.File]::Move($rollbackPath, $targetPath)
+        }
+        elseif (!(Test-Path -LiteralPath $targetPath) -and (Test-Path -LiteralPath $backupPath)) {
+            [System.IO.File]::Copy($backupPath, $targetPath, $false)
         }
     }
     catch {
@@ -382,6 +413,8 @@ catch {
 }
 finally {
     Remove-Item -LiteralPath $stagedPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $backupTempPath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $backupConfigTempPath -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $downloadPath -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue
 }

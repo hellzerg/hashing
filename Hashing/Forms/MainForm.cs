@@ -52,6 +52,9 @@ namespace Hashing
         readonly bool _calculateFilesOnOpen;
         readonly bool _enableShellRequestServer;
         bool _updateCheckRunning;
+        string _availableUpdateVersion;
+        ToolTip _updateToolTip;
+        ToolTip _browseToolTip;
         readonly Queue<string[]> _pendingShellRequests = new Queue<string[]>();
         bool _processingInput;
         ShellRequestServer _shellRequestServer;
@@ -76,6 +79,7 @@ namespace Hashing
             _calculateFilesOnOpen = calculateFilesOnOpen;
             _enableShellRequestServer = enableShellRequestServer;
             InitializeComponent();
+            _updateToolTip = new ToolTip(components);
             copyToolStripMenuItem.ShortcutKeyDisplayString = "Ctrl+C";
             _btnTools = new ModernButton
             {
@@ -172,7 +176,7 @@ namespace Hashing
             trayIcon.Visible = false;
         }
 
-        private async void MainForm_Shown(object sender, EventArgs e)
+        private void MainForm_Shown(object sender, EventArgs e)
         {
             if (Options.StartupWarnings.Count > 0)
             {
@@ -182,14 +186,10 @@ namespace Hashing
                     FluentMessageBox.Show(this, warning, "Hashing", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
 
-            // Let the window settle, then wait for any initial Explorer/file operation
-            // to finish so the update prompt never interrupts hashing or verification.
-            await Task.Delay(1200);
-            while (!IsDisposed && !Disposing && (_processingInput || tokenSource != null))
-                await Task.Delay(500);
-
-            if (!IsDisposed && !Disposing && Visible)
-                await CheckForUpdateAsync(false);
+            // Check silently in the background. Update availability is shown on the
+            // Update button; startup never steals focus or blocks normal use.
+            if (Options.CurrentOptions.CheckForUpdatesOnStartup)
+                CheckForUpdateAsync(false);
         }
 
         private void StartShellRequestServer()
@@ -356,9 +356,26 @@ namespace Hashing
                 foreach (var x in translationList)
                 {
                     if (string.IsNullOrEmpty(x.Key)) continue;
+
+                    // btnBrowse is an icon-only action. Its localized text is used
+                    // only for accessibility and the tooltip, never as button text.
+                    if (string.Equals(x.Key, nameof(btnBrowse), StringComparison.Ordinal))
+                        continue;
+
                     if (_controlsByName.TryGetValue(x.Key, out element))
                         element.Text = x.Value;
                 }
+
+            }
+
+            // Keep the add-files toolbar action icon-only regardless of the active language.
+            // Its localized label is exposed through accessibility and the tooltip instead.
+            btnBrowse.Text = string.Empty;
+            string browseLabel = Convert.ToString(Options.TranslationList["btnBrowse"]);
+            if (!string.IsNullOrWhiteSpace(browseLabel))
+            {
+                btnBrowse.AccessibleName = browseLabel;
+                _browseToolTip?.SetToolTip(btnBrowse, browseLabel);
             }
 
             lblCalculating.HintText = Options.TranslationList["lblCalculating"].ToString();
@@ -366,6 +383,7 @@ namespace Hashing
             lblversion.Text = Options.TranslationList["lblversion"].ToString().Replace("{VN}", Program.GetCurrentVersionToString());
             TranslateSecurityTools();
             SetSearchWatermark();
+            RefreshUpdateButtonState();
         }
 
         private void EnableSHA256()
@@ -380,26 +398,44 @@ namespace Hashing
 
         private string NewVersionMessage(string latestVersion)
         {
-            return Options.TranslationList["newVersion"].ToString()
+            return GetUpdateText("newVersion", "A new version is available!\n\nLatest version: {LATEST}\nCurrent version: {CURRENT}\n\nChoose Update now to install it, or Later to continue using Hashing.")
                 .Replace("{LATEST}", latestVersion)
                 .Replace("{CURRENT}", Program.GetCurrentVersionToString());
         }
 
         private async Task CheckForUpdateAsync(bool showResultWhenCurrent)
         {
-            if (_updateCheckRunning || IsDisposed || Disposing)
+            if (IsDisposed || Disposing)
                 return;
+
+            if (!showResultWhenCurrent && !Options.CurrentOptions.CheckForUpdatesOnStartup)
+                return;
+
+            if (_updateCheckRunning)
+            {
+                if (!showResultWhenCurrent)
+                    return;
+
+                while (_updateCheckRunning && !IsDisposed && !Disposing)
+                    await Task.Delay(150);
+
+                if (IsDisposed || Disposing)
+                    return;
+
+                if (!string.IsNullOrEmpty(_availableUpdateVersion))
+                {
+                    await ShowUpdatePromptAsync(_availableUpdateVersion);
+                    return;
+                }
+            }
 
             _updateCheckRunning = true;
             try
             {
                 string latestText = await UpdateService.GetLatestVersionAsync();
 
-                // Do not display an update dialog over a running scan or hash operation.
-                while (!IsDisposed && !Disposing && (_processingInput || tokenSource != null))
-                    await Task.Delay(500);
-
-                if (IsDisposed || Disposing)
+                // A background check may be disabled while the request is in flight.
+                if (!showResultWhenCurrent && !Options.CurrentOptions.CheckForUpdatesOnStartup)
                     return;
 
                 Version latestVersion;
@@ -417,26 +453,26 @@ namespace Hashing
                 int comparison = latestVersion.CompareTo(currentVersion);
                 if (comparison > 0)
                 {
-                    if (IsDisposed || Disposing)
-                        return;
-
-                    DialogResult result = FluentMessageBox.Show(this, NewVersionMessage(latestText),
-                        "Hashing", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-                    if (result == DialogResult.Yes)
-                        await DownloadAndApplyUpdateAsync(latestText);
+                    SetUpdateAvailable(latestText);
+                    if (showResultWhenCurrent && !IsDisposed && !Disposing)
+                        await ShowUpdatePromptAsync(latestText);
                 }
-                else if (showResultWhenCurrent && !IsDisposed)
+                else
                 {
-                    string message = comparison == 0
-                        ? Convert.ToString(Options.TranslationList["noNewVersion"])
-                        : Convert.ToString(Options.TranslationList["betaVersion"]);
-                    FluentMessageBox.Show(this, message, "Hashing",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    SetUpdateAvailable(null);
+                    if (showResultWhenCurrent && !IsDisposed)
+                    {
+                        string message = comparison == 0
+                            ? Convert.ToString(Options.TranslationList["noNewVersion"])
+                            : Convert.ToString(Options.TranslationList["betaVersion"]);
+                        FluentMessageBox.Show(this, message, "Hashing",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
                 }
             }
             catch (Exception ex)
             {
-                // Startup checks must never block normal use when offline or rate-limited.
+                // Startup checks are deliberately silent when offline or rate-limited.
                 if (showResultWhenCurrent && !IsDisposed && !Disposing)
                     FluentMessageBox.Show(this, ex.Message, "Hashing",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -445,6 +481,68 @@ namespace Hashing
             {
                 _updateCheckRunning = false;
             }
+        }
+
+        private async Task ShowUpdatePromptAsync(string latestVersion)
+        {
+            if (IsDisposed || Disposing || string.IsNullOrWhiteSpace(latestVersion))
+                return;
+
+            DialogResult result = FluentMessageBox.ShowUpdateChoice(
+                this,
+                NewVersionMessage(latestVersion),
+                "Hashing",
+                GetUpdateText("updateNow", "Update now"),
+                GetUpdateText("updateLater", "Later"));
+
+            if (result == DialogResult.Yes)
+                await DownloadAndApplyUpdateAsync(latestVersion);
+
+            // Later/close keeps the availability indicator. Startup checks remain
+            // silent, so dismissing this prompt never interrupts normal use.
+        }
+
+        private static string GetUpdateText(string key, string fallback)
+        {
+            try
+            {
+                string value = Convert.ToString(Options.TranslationList[key]);
+                return string.IsNullOrWhiteSpace(value) ? fallback : value;
+            }
+            catch
+            {
+                return fallback;
+            }
+        }
+
+        private void SetUpdateAvailable(string version)
+        {
+            _availableUpdateVersion = string.IsNullOrWhiteSpace(version) ? null : version.Trim();
+            RefreshUpdateButtonState();
+        }
+
+        private void RefreshUpdateButtonState()
+        {
+            if (btnUpdate == null || btnUpdate.IsDisposed)
+                return;
+
+            bool available = !string.IsNullOrEmpty(_availableUpdateVersion);
+            btnUpdate.Variant = available ? ButtonVariant.Primary : ButtonVariant.Secondary;
+            btnUpdate.Glyph = available ? Fluent.Glyphs.Download : Fluent.Glyphs.Refresh;
+            // Keep the existing button footprint so the path filter never overlaps
+            // the action buttons at the form's minimum width. Availability is shown
+            // through the primary accent, download glyph, and version-specific tooltip.
+            btnUpdate.Text = GetUpdateText("btnUpdate", "Update");
+            _modernButtonWidths[2] = 94;
+            LayoutModernShell();
+
+            string tooltip = available
+                ? GetUpdateText("updateAvailableTooltip", "A newer version is available. Select Update to review it.")
+                    .Replace("{LATEST}", _availableUpdateVersion)
+                : GetUpdateText("updateCheckTooltip", "Check for updates");
+            if (_updateToolTip != null)
+                _updateToolTip.SetToolTip(btnUpdate, tooltip);
+            btnUpdate.AccessibleDescription = tooltip;
         }
 
         private async Task DownloadAndApplyUpdateAsync(string latestVersion)
@@ -2041,8 +2139,8 @@ namespace Hashing
             btnBrowse.Tag = "primary";
             btnBrowse.Text = string.Empty;
             btnBrowse.AccessibleName = Options.TranslationList["btnBrowse"].ToString();
-            ToolTip browseToolTip = new ToolTip(components);
-            browseToolTip.SetToolTip(btnBrowse, btnBrowse.AccessibleName);
+            _browseToolTip = new ToolTip(components);
+            _browseToolTip.SetToolTip(btnBrowse, btnBrowse.AccessibleName);
             btnBrowse.Glyph = Fluent.Glyphs.Add;
             btnCancelHashing.Tag = "primary";
             btnCancelHashing.Glyph = Fluent.Glyphs.Cancel;
@@ -2054,6 +2152,7 @@ namespace Hashing
             btnSaveJson.Variant = ButtonVariant.Primary;
             btnSaveJson.DialogResult = DialogResult.None;
             btnUpdate.Font = Fluent.Ui(9f);
+            btnUpdate.Variant = ButtonVariant.Secondary;
             btnUpdate.Glyph = Fluent.Glyphs.Refresh;
             btnOptions.Font = Fluent.Ui(9f);
             btnOptions.Glyph = Fluent.Glyphs.Settings;
@@ -2418,6 +2517,12 @@ namespace Hashing
 
         private async void btnUpdate_Click(object sender, EventArgs e)
         {
+            if (!string.IsNullOrEmpty(_availableUpdateVersion))
+            {
+                await ShowUpdatePromptAsync(_availableUpdateVersion);
+                return;
+            }
+
             await CheckForUpdateAsync(true);
         }
 

@@ -11,10 +11,12 @@ namespace Hashing
         private readonly MainForm _main;
         private FluentLabel _appearanceLabel;
         private FluentLabel _generalSettingsLabel;
+        private FluentLabel _hashesDescription;
         private MoonCheck chkExplorerContextMenu;
         private MoonCheck chkXXHash3;
         private MoonCheck chkDropboxContentHash;
         private MoonCheck chkHighDpi;
+        private MoonCheck chkAutoUpdate;
         private readonly ToolTip _optionsToolTip;
         private Card _hashesCard;
         private Card _generalSettingsCard;
@@ -103,11 +105,16 @@ namespace Hashing
             this.Text = GetTranslationText("btnOptions");
             _appearanceLabel.Text = GetTranslationText("labelAppearance");
             _generalSettingsLabel.Text = GetTranslationText("labelSettings");
+            _hashesDescription.Text = GetTranslationText("hashesDescription",
+                "Enabled algorithms are calculated together during one read of each file.");
             chkExplorerContextMenu.Text = GetTranslationText("chkExplorerContextMenu", "File Explorer context menu");
+            chkAutoUpdate.Text = GetTranslationText("chkAutoUpdate", "Check for updates on startup");
+            _optionsToolTip.SetToolTip(chkAutoUpdate, GetTranslationText("chkAutoUpdateDescription",
+                "Checks quietly in the background when Hashing starts. The Update button remains available when this is turned off."));
             chkHighDpi.Text = GetTranslationText("chkHighDpi", "Enable high-DPI support");
             _optionsToolTip.SetToolTip(chkHighDpi, string.IsNullOrEmpty(_dpiConfigurationReadError)
                 ? GetTranslationText("dpiSupportDescription", "Improves scaling on high-resolution and multi-monitor displays. Restart Hashing to apply changes.")
-                : GetTranslationText("dpiConfigUpdateFailed").Replace("{ERROR}", _dpiConfigurationReadError));
+                : GetTranslationText("dpiConfigUpdateFailed", "Could not update the application configuration file: {ERROR}").Replace("{ERROR}", _dpiConfigurationReadError));
             chkDropboxContentHash.Text = GetTranslationText("hashDropboxContent", "Dropbox Content Hash");
             _appearanceSystem.Text = GetTranslationText("appearanceSystem");
             _appearanceLight.Text = GetTranslationText("appearanceLight");
@@ -128,7 +135,7 @@ namespace Hashing
         {
             JObject translations = GetTranslationObject();
             string value = ReadTranslation(translations, key);
-            if (!string.IsNullOrWhiteSpace(value))
+            if (!string.IsNullOrWhiteSpace(value) && !string.Equals(value, key, StringComparison.Ordinal))
                 return value;
 
             // Older language resources may not contain newly introduced UI strings.
@@ -136,7 +143,7 @@ namespace Hashing
             // null dynamic value and preventing the Options window from opening.
             JObject english = GetEnglishFallbackTranslations();
             value = ReadTranslation(english, key);
-            if (!string.IsNullOrWhiteSpace(value))
+            if (!string.IsNullOrWhiteSpace(value) && !string.Equals(value, key, StringComparison.Ordinal))
                 return value;
 
             return string.IsNullOrWhiteSpace(fallback) ? key : fallback;
@@ -203,8 +210,8 @@ namespace Hashing
 
         private void BuildModernLayout()
         {
-            ClientSize = new Size(S(880), S(550));
-            MinimumSize = new Size(S(896), S(589));
+            ClientSize = new Size(S(880), S(600));
+            MinimumSize = new Size(S(896), S(639));
 
             SetLogicalBounds(panel1, 16, 14, 458, 196);
             SetLogicalBounds(panel2, 494, 14, 370, 196);
@@ -213,8 +220,8 @@ namespace Hashing
 
             _hashesCard = new Card { Name = "hashesCard", Radius = 10 };
             _generalSettingsCard = new Card { Name = "generalSettingsCard", Radius = 10 };
-            SetLogicalBounds(_hashesCard, 16, 224, 458, 258);
-            SetLogicalBounds(_generalSettingsCard, 494, 224, 370, 258);
+            SetLogicalBounds(_hashesCard, 16, 224, 458, 320);
+            SetLogicalBounds(_generalSettingsCard, 494, 224, 370, 320);
             Controls.Add(_hashesCard);
             Controls.Add(_generalSettingsCard);
 
@@ -295,6 +302,30 @@ namespace Hashing
             SetLogicalBounds(lbl88, 14, 10, 430, 28);
             _hashesCard.Controls.Add(lbl88);
 
+            Panel hashesDescriptionDivider = new Panel
+            {
+                Name = "hashesDescriptionDivider",
+                BackColor = Fluent.Border,
+                Location = new Point(S(18), S(256)),
+                Size = new Size(S(422), S(1))
+            };
+            _hashesCard.Controls.Add(hashesDescriptionDivider);
+
+            _hashesDescription = new FluentLabel
+            {
+                Name = "hashesDescription",
+                AutoSize = false,
+                Location = new Point(S(18), S(266)),
+                Size = new Size(S(422), S(46)),
+                Font = Fluent.Ui(8.5f),
+                ForeColor = Fluent.TextSecondary,
+                TextAlign = ContentAlignment.TopLeft,
+                Tag = "secondary",
+                Text = GetTranslationText("hashesDescription",
+                    "Enabled algorithms are calculated together during one read of each file.")
+            };
+            _hashesCard.Controls.Add(_hashesDescription);
+
             _generalSettingsLabel = new FluentLabel
             {
                 AutoSize = false,
@@ -315,6 +346,17 @@ namespace Hashing
                 Style = CheckStyle.Switch
             };
             chkExplorerContextMenu.CheckedChanged += chkExplorerContextMenu_CheckedChanged;
+
+            chkAutoUpdate = new MoonCheck
+            {
+                Name = "chkAutoUpdate",
+                AutoSize = false,
+                Text = GetTranslationText("chkAutoUpdate", "Check for updates on startup"),
+                Style = CheckStyle.Switch
+            };
+            chkAutoUpdate.CheckedChanged += chkAutoUpdate_CheckedChanged;
+            _optionsToolTip.SetToolTip(chkAutoUpdate, GetTranslationText("chkAutoUpdateDescription",
+                "Checks quietly in the background when Hashing starts. The Update button remains available when this is turned off."));
 
             chkHighDpi = new MoonCheck
             {
@@ -362,19 +404,19 @@ namespace Hashing
                 }
             }
 
-            Control[] settingsControls = { chkLower, chkCRCFormat, chkSingleInstance, chkStayOnTop, chkTray, chkHigh, chkExplorerContextMenu, chkHighDpi };
+            Control[] settingsControls = { chkLower, chkCRCFormat, chkSingleInstance, chkStayOnTop, chkTray, chkHigh, chkExplorerContextMenu, chkHighDpi, chkAutoUpdate };
             for (int i = 0; i < settingsControls.Length; i++)
             {
                 Control control = settingsControls[i];
                 control.AutoSize = false;
-                control.SetBounds(S(16), S(46 + i * 25), S(334), S(25));
+                control.SetBounds(S(16), S(44 + i * 30), S(334), S(26));
                 control.Font = Fluent.Ui(9.5f);
                 MoonCheck toggle = control as MoonCheck;
                 if (toggle != null) toggle.Style = CheckStyle.Switch;
                 _generalSettingsCard.Controls.Add(control);
             }
 
-            SetLogicalBounds(okbtn, 712, 500, 152, 34);
+            SetLogicalBounds(okbtn, 712, 558, 152, 34);
             okbtn.Tag = "primary";
         }
 
@@ -497,6 +539,7 @@ namespace Hashing
             chkStayOnTop.Checked = Options.CurrentOptions.StayOnTop;
             chkSingleInstance.Checked = Options.CurrentOptions.SingleInstance;
             chkExplorerContextMenu.Checked = ShellIntegration.IsRegistered();
+            chkAutoUpdate.Checked = Options.CurrentOptions.CheckForUpdatesOnStartup;
 
             bool highDpiEnabled;
             string dpiReadError;
@@ -712,6 +755,15 @@ namespace Hashing
             Options.CurrentOptions.StayOnTop = chkStayOnTop.Checked;
         }
 
+        private void chkAutoUpdate_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_isInitializing || chkAutoUpdate == null)
+                return;
+
+            Options.CurrentOptions.CheckForUpdatesOnStartup = chkAutoUpdate.Checked;
+            SaveSettingsSafely();
+        }
+
         private void chkHighDpi_CheckedChanged(object sender, EventArgs e)
         {
             if (_isInitializing || chkHighDpi == null)
@@ -727,8 +779,8 @@ namespace Hashing
                 finally { _isInitializing = false; }
 
                 FluentMessageBox.Show(this,
-                    GetTranslationText("dpiConfigUpdateFailed").Replace("{ERROR}", error),
-                    GetTranslationText("dpiRestartTitle"),
+                    GetTranslationText("dpiConfigUpdateFailed", "Could not update the application configuration file: {ERROR}").Replace("{ERROR}", error),
+                    GetTranslationText("dpiRestartTitle", "Restart required"),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -737,8 +789,8 @@ namespace Hashing
                 return;
 
             DialogResult restart = FluentMessageBox.Show(this,
-                GetTranslationText("dpiRestartPrompt"),
-                GetTranslationText("dpiRestartTitle"),
+                GetTranslationText("dpiRestartPrompt", "The high-DPI setting was updated. Restart Hashing now to apply the change?"),
+                GetTranslationText("dpiRestartTitle", "Restart required"),
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
             if (restart != DialogResult.Yes)
@@ -748,8 +800,8 @@ namespace Hashing
             if (!_main.TryRestartForDpiChange(out restartError))
             {
                 FluentMessageBox.Show(this,
-                    GetTranslationText("dpiRestartFailed").Replace("{ERROR}", restartError),
-                    GetTranslationText("dpiRestartTitle"),
+                    GetTranslationText("dpiRestartFailed", "Could not restart Hashing: {ERROR}").Replace("{ERROR}", restartError),
+                    GetTranslationText("dpiRestartTitle", "Restart required"),
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }

@@ -1,3 +1,7 @@
+## [4.4] - 2026-12-13
+- Improved: Updater is now non-obtrusive
+- Fixed: Translations
+
 ## [4.3] - 2026-12-12
 - Fix: Crash when opening Options
 

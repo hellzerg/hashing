@@ -21,6 +21,7 @@ namespace Hashing
         public short ActiveHash { get; set; }
         public bool StayOnTop { get; set; }
         public bool SingleInstance { get; set; }
+        public bool CheckForUpdatesOnStartup { get; set; }
         public Size WindowSize { get; set; }
         public Point? WindowLocation { get; set; }
         public FormWindowState WindowState { get; set; }
@@ -30,6 +31,7 @@ namespace Hashing
         {
             Appearance = AppearanceMode.Dark;
             HashOptions = new HashOptions();
+            CheckForUpdatesOnStartup = true;
         }
     }
 
@@ -265,6 +267,7 @@ namespace Hashing
                 ActiveHash = 3,
                 StayOnTop = false,
                 SingleInstance = true,
+                CheckForUpdatesOnStartup = true,
                 WindowLocation = null,
                 WindowSize = new Size(960, 700),
                 WindowState = FormWindowState.Normal,
