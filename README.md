@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/hellzerg/hashing/releases">
+  <a href="https://github.com/hellzerg/hashing/releases/download/4.4/Hashing.exe">
     <img src="download-button.png" alt="Download Hashing from GitHub Releases" />
   </a>
 </p>
