@@ -8,99 +8,93 @@ namespace Hashing
 {
     internal static class EmbeddedAssembly
     {
-        private static readonly Dictionary<string, Assembly> dic = new Dictionary<string, Assembly>();
-
-        public static void Load(string embeddedResource, string fileName)
+        private sealed class EmbeddedResource
         {
-            byte[] ba;
-            Assembly asm;
-            var curAsm = Assembly.GetExecutingAssembly();
+            internal readonly string ResourceName;
+            internal readonly string FileName;
 
-            using (var stm = curAsm.GetManifestResourceStream(embeddedResource))
+            internal EmbeddedResource(string resourceName, string fileName)
             {
-                if (stm == null)
-                    throw new InvalidOperationException(embeddedResource + " is not found in Embedded Resources.");
-
-                using (var buffer = new MemoryStream())
-                {
-                    stm.CopyTo(buffer);
-                    ba = buffer.ToArray();
-                }
+                ResourceName = resourceName;
+                FileName = fileName;
             }
-
-            try
-            {
-                asm = Assembly.Load(ba);
-                dic[asm.FullName] = asm;
-                return;
-            }
-            catch
-            {
-                // Preserve the existing fallback for assemblies that the CLR cannot
-                // load directly from a byte array.
-            }
-
-            var fileOk = false;
-            var tempFile = "";
-
-            using (var sha1 = new SHA1CryptoServiceProvider())
-            {
-                var fileHash = BitConverter.ToString(sha1.ComputeHash(ba)).Replace("-", string.Empty);
-                ;
-
-                tempFile = Path.Combine(Path.GetTempPath(), fileName);
-
-                if (File.Exists(tempFile))
-                {
-                    var bb = File.ReadAllBytes(tempFile);
-                    var fileHash2 = BitConverter.ToString(sha1.ComputeHash(bb)).Replace("-", string.Empty);
-
-                    if (fileHash == fileHash2)
-                    {
-                        fileOk = true;
-                    }
-                }
-                else
-                {
-                    fileOk = false;
-                }
-            }
-
-            if (!fileOk)
-            {
-                File.WriteAllBytes(tempFile, ba);
-            }
-
-            asm = Assembly.LoadFile(tempFile);
-
-            dic[asm.FullName] = asm;
         }
 
-        public static bool LoadIfPresent(string embeddedResource, string fileName)
-        {
-            var assembly = Assembly.GetExecutingAssembly();
-            using (var stream = assembly.GetManifestResourceStream(embeddedResource))
-            {
-                if (stream == null)
-                    return false;
-            }
+        private static readonly object SyncRoot = new object();
+        private static readonly Dictionary<string, Assembly> LoadedAssemblies =
+            new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
 
-            Load(embeddedResource, fileName);
-            return true;
+        private static readonly Dictionary<string, EmbeddedResource> Resources =
+            new Dictionary<string, EmbeddedResource>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Newtonsoft.Json", new EmbeddedResource("Hashing.EmbeddedDlls.Newtonsoft.Json.dll", "Newtonsoft.Json.dll") },
+                { "Crc32.NET", new EmbeddedResource("Hashing.EmbeddedDlls.Crc32.NET.dll", "Crc32.NET.dll") },
+                { "System.Runtime.CompilerServices.Unsafe", new EmbeddedResource("Hashing.EmbeddedDlls.System.Runtime.CompilerServices.Unsafe.dll", "System.Runtime.CompilerServices.Unsafe.dll") },
+                { "System.Numerics.Vectors", new EmbeddedResource("Hashing.EmbeddedDlls.System.Numerics.Vectors.dll", "System.Numerics.Vectors.dll") },
+                { "System.Buffers", new EmbeddedResource("Hashing.EmbeddedDlls.System.Buffers.dll", "System.Buffers.dll") },
+                { "System.Memory", new EmbeddedResource("Hashing.EmbeddedDlls.System.Memory.dll", "System.Memory.dll") },
+                { "System.IO.Hashing", new EmbeddedResource("Hashing.EmbeddedDlls.System.IO.Hashing.dll", "System.IO.Hashing.dll") }
+            };
+
+        /// <summary>
+        /// Loads all seven embedded dependencies during application startup. Missing or
+        /// invalid resources fail immediately so an incomplete portable build is not
+        /// allowed to start and fail later when a particular algorithm is selected.
+        /// </summary>
+        public static void LoadAll()
+        {
+            // Load prerequisites before assemblies that depend on them. This preserves
+            // deterministic startup resolution for both the GUI and command-line entry points.
+            LoadEmbedded("System.Runtime.CompilerServices.Unsafe", true);
+            LoadEmbedded("System.Numerics.Vectors", true);
+            LoadEmbedded("System.Buffers", true);
+            LoadEmbedded("System.Memory", true);
+            LoadEmbedded("System.IO.Hashing", true);
+            LoadEmbedded("Crc32.NET", true);
+            LoadEmbedded("Newtonsoft.Json", true);
         }
 
+        private static void LoadEmbedded(string assemblyName, bool required)
+        {
+            lock (SyncRoot)
+            {
+                Assembly existing;
+                if (LoadedAssemblies.TryGetValue(assemblyName, out existing))
+                    return;
+
+                EmbeddedResource resource;
+                if (!Resources.TryGetValue(assemblyName, out resource))
+                {
+                    if (required)
+                        throw new InvalidOperationException("Embedded assembly configuration is missing for " + assemblyName + ".");
+
+                    return;
+                }
+
+                Assembly assembly = LoadResource(resource);
+                if (assembly == null)
+                {
+                    if (required)
+                        throw new InvalidOperationException(resource.ResourceName + " is not found in Embedded Resources.");
+
+                    return;
+                }
+
+                AssemblyName loadedName = assembly.GetName();
+                if (!string.Equals(loadedName.Name, assemblyName, StringComparison.OrdinalIgnoreCase))
+                    throw new BadImageFormatException("Embedded resource " + resource.ResourceName + " contains an unexpected assembly: " + loadedName.FullName + ".");
+
+                LoadedAssemblies[assemblyName] = assembly;
+            }
+        }
+
+        /// <summary>
+        /// Resolves an assembly request against the already preloaded embedded dependencies.
+        /// If a dependency was not present during startup (developer builds), it can still
+        /// be loaded here when the requested identity matches the packaged resource.
+        /// </summary>
         public static Assembly Get(string assemblyFullName)
         {
-            Assembly assembly;
-            if (dic.TryGetValue(assemblyFullName, out assembly))
-                return assembly;
-
-            // .NET Framework dependencies can request an older assembly version
-            // than the version embedded in the application. This is common for
-            // System.Memory -> System.Runtime.CompilerServices.Unsafe. Resolve that
-            // request to the embedded assembly only when its strong-name identity
-            // (name, public key token and culture) matches and its version is not
-            // older than the requested version.
             AssemblyName requestedName;
             try
             {
@@ -111,36 +105,110 @@ namespace Hashing
                 return null;
             }
 
-            Assembly compatibleAssembly = null;
-            Version compatibleVersion = null;
+            if (string.IsNullOrEmpty(requestedName.Name))
+                return null;
 
-            foreach (Assembly loadedAssembly in dic.Values)
+            lock (SyncRoot)
             {
-                AssemblyName loadedName = loadedAssembly.GetName();
-                if (!string.Equals(loadedName.Name, requestedName.Name, StringComparison.OrdinalIgnoreCase))
-                    continue;
+                Assembly loaded;
+                if (LoadedAssemblies.TryGetValue(requestedName.Name, out loaded))
+                    return IsCompatible(requestedName, loaded.GetName()) ? loaded : null;
 
-                if (!TokensMatch(loadedName.GetPublicKeyToken(), requestedName.GetPublicKeyToken()))
-                    continue;
+                EmbeddedResource resource;
+                if (!Resources.TryGetValue(requestedName.Name, out resource))
+                    return null;
 
-                if (!string.Equals(loadedName.CultureName ?? string.Empty,
-                    requestedName.CultureName ?? string.Empty, StringComparison.OrdinalIgnoreCase))
-                    continue;
+                Assembly assembly = LoadResource(resource);
+                if (assembly == null)
+                    return null;
 
-                Version loadedVersion = loadedName.Version;
-                Version requestedVersion = requestedName.Version;
-                if (requestedVersion != null && (loadedVersion == null || loadedVersion < requestedVersion))
-                    continue;
+                AssemblyName embeddedName = assembly.GetName();
+                if (!IsCompatible(requestedName, embeddedName))
+                    return null;
 
-                if (compatibleAssembly == null ||
-                    (loadedVersion != null && (compatibleVersion == null || loadedVersion > compatibleVersion)))
-                {
-                    compatibleAssembly = loadedAssembly;
-                    compatibleVersion = loadedVersion;
-                }
+                LoadedAssemblies[embeddedName.Name] = assembly;
+                return assembly;
             }
+        }
 
-            return compatibleAssembly;
+        private static Assembly LoadResource(EmbeddedResource resource)
+        {
+            Assembly executingAssembly = Assembly.GetExecutingAssembly();
+            using (Stream stream = executingAssembly.GetManifestResourceStream(resource.ResourceName))
+            {
+                // Keep optional resources absent in developer builds; release builds
+                // supply all seven DLLs as embedded resources.
+                if (stream == null)
+                    return null;
+
+                byte[] assemblyBytes;
+                using (MemoryStream buffer = new MemoryStream())
+                {
+                    stream.CopyTo(buffer);
+                    assemblyBytes = buffer.ToArray();
+                }
+
+                try
+                {
+                    return Assembly.Load(assemblyBytes);
+                }
+                catch
+                {
+                    // Retain the prior disk-loading fallback for environments where the
+                    // CLR cannot load the managed image directly from a byte array.
+                }
+
+                string hash;
+                using (SHA256 sha256 = SHA256.Create())
+                    hash = BitConverter.ToString(sha256.ComputeHash(assemblyBytes)).Replace("-", string.Empty);
+
+                string tempFile = Path.Combine(Path.GetTempPath(),
+                    "Hashing-Embedded-" + hash + "-" + resource.FileName);
+
+                if (!File.Exists(tempFile))
+                {
+                    string temporaryFile = tempFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        File.WriteAllBytes(temporaryFile, assemblyBytes);
+                        try
+                        {
+                            File.Move(temporaryFile, tempFile);
+                        }
+                        catch (IOException)
+                        {
+                            // Another Hashing process may have created the same content-addressed file.
+                            if (!File.Exists(tempFile))
+                                throw;
+                        }
+                    }
+                    finally
+                    {
+                        if (File.Exists(temporaryFile))
+                            File.Delete(temporaryFile);
+                    }
+                }
+
+                return Assembly.LoadFile(tempFile);
+            }
+        }
+
+        private static bool IsCompatible(AssemblyName requested, AssemblyName embedded)
+        {
+            if (!string.Equals(requested.Name, embedded.Name, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (!TokensMatch(requested.GetPublicKeyToken(), embedded.GetPublicKeyToken()))
+                return false;
+
+            if (!string.Equals(requested.CultureName ?? string.Empty,
+                embedded.CultureName ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            Version requestedVersion = requested.Version;
+            Version embeddedVersion = embedded.Version;
+            return requestedVersion == null ||
+                (embeddedVersion != null && embeddedVersion >= requestedVersion);
         }
 
         private static bool TokensMatch(byte[] left, byte[] right)

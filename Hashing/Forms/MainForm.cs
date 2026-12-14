@@ -1,4 +1,5 @@
 ﻿using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -340,7 +341,7 @@ namespace Hashing
         {
             if (!skipFull)
             {
-                Dictionary<string, string> translationList = Options.TranslationList.ToObject<Dictionary<string, string>>();
+                JObject translationObject = Options.TranslationList as JObject;
                 restoreToolStripMenuItem.Text = Options.TranslationList["restoreToolStripMenuItem"];
                 exitToolStripMenuItem.Text = Options.TranslationList["exitToolStripMenuItem"];
                 copyToolStripMenuItem.Text = Options.TranslationList["copyFilePathToolStripMenuItem"];
@@ -353,17 +354,24 @@ namespace Hashing
 
                 Control element;
 
-                foreach (var x in translationList)
+                if (translationObject != null)
                 {
-                    if (string.IsNullOrEmpty(x.Key)) continue;
+                    foreach (JProperty translation in translationObject.Properties())
+                    {
+                        string key = translation.Name;
+                        if (string.IsNullOrEmpty(key))
+                            continue;
 
-                    // btnBrowse is an icon-only action. Its localized text is used
-                    // only for accessibility and the tooltip, never as button text.
-                    if (string.Equals(x.Key, nameof(btnBrowse), StringComparison.Ordinal))
-                        continue;
+                        // btnBrowse is an icon-only action. Its localized text is used
+                        // only for accessibility and the tooltip, never as button text.
+                        if (string.Equals(key, nameof(btnBrowse), StringComparison.Ordinal))
+                            continue;
 
-                    if (_controlsByName.TryGetValue(x.Key, out element))
-                        element.Text = x.Value;
+                        if (_controlsByName.TryGetValue(key, out element))
+                            element.Text = translation.Value.Type == JTokenType.Null
+                                ? string.Empty
+                                : translation.Value.ToString();
+                    }
                 }
 
             }

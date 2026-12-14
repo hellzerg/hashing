@@ -1,3 +1,7 @@
+## [4.5] - 2026-12-14
+- Improved: Certificate inspector now is more friendly
+- Improved: Overall performance
+
 ## [4.4] - 2026-12-13
 - Improved: Updater is now non-obtrusive
 - Fixed: Translations

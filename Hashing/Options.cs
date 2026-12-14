@@ -194,7 +194,8 @@ namespace Hashing
                     if (string.IsNullOrWhiteSpace(json))
                         throw new JsonSerializationException("The settings file is empty.");
 
-                    JObject.Parse(json);
+                    // PopulateObject validates and parses the JSON itself; parsing it
+                    // once separately first only doubled startup work for no benefit.
                     CurrentOptions = CreateDefaultSettings();
                     JsonConvert.PopulateObject(json, CurrentOptions);
                     NormalizeSettings();

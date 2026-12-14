@@ -1,9 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Windows.Forms;
 
 namespace Hashing
@@ -582,38 +585,90 @@ namespace Hashing
 
     internal sealed class CertificateInspectionResultsForm : Form
     {
-        private readonly ListBox _certificates;
+        private readonly MoonTree _chainTree;
         private readonly FluentTextBox _details;
+        private readonly ModernButton _copyFingerprintButton;
+        private readonly ModernButton _copyAllDetailsButton;
+        private readonly ModernButton _exportCertificateButton;
+        private readonly ModernButton _exportChainButton;
         private readonly IList<CertificateInspectionResult> _results;
+        private readonly Label _healthValidityValue;
+        private readonly Label _healthTrustValue;
+        private readonly Label _healthRevocationValue;
+        private readonly Label _healthDiagnosticsValue;
+        private readonly Label _timelineRemainingLabel;
+        private readonly Label _timelineFromLabel;
+        private readonly Label _timelineToLabel;
+        private readonly Panel _timelineTrack;
+        private readonly Panel _timelineFill;
+        private CertificateInspectionResult _selectedCertificateResult;
+        private CertificateInspectionResult _selectedChainResult;
+        private double _timelineProgress;
+        private Color _timelineColor = Fluent.Success;
 
         internal CertificateInspectionResultsForm(IList<CertificateInspectionResult> results)
         {
             _results = results ?? new List<CertificateInspectionResult>();
             Text = ToolText.Get("certificateInspectorTitle", "Certificate inspector");
-            ToolFormChrome.Configure(this, new Size(1020, 660), new Size(800, 500));
+            ToolFormChrome.Configure(this, new Size(1160, 760), new Size(940, 640));
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
 
-            _certificates = new ListBox
+            _chainTree = new MoonTree
             {
                 Dock = DockStyle.Fill,
-                IntegralHeight = false,
                 BorderStyle = BorderStyle.None,
-                BackColor = Fluent.Control,
+                BackColor = Fluent.Surface,
                 ForeColor = Fluent.Text,
-                Font = Fluent.Ui(9f)
+                Font = Fluent.Ui(10f),
+                Margin = new Padding(0, 4, 8, 0)
             };
+            _chainTree.NodeMouseClick += ChainTree_NodeMouseClick;
+            _chainTree.KeyUp += ChainTree_KeyUp;
+
             _details = new FluentTextBox
             {
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                Font = Fluent.Mono(9f),
+                WordWrap = true,
+                Font = Fluent.Mono(10f),
                 ForeColor = Fluent.Text
             };
             InputBox detailsInput = ToolFormChrome.CreateTextInput(_details, true);
-            detailsInput.Margin = new Padding(8);
-            _certificates.SelectedIndexChanged += Certificates_SelectedIndexChanged;
+            detailsInput.Margin = new Padding(8, 4, 0, 0);
 
-            TableLayoutPanel content = new TableLayoutPanel
+            TableLayoutPanel chainPane = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                BackColor = Fluent.Surface,
+                Padding = Padding.Empty,
+                Margin = new Padding(0, 0, 8, 0)
+            };
+            chainPane.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            chainPane.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            chainPane.Controls.Add(CreateInspectorPaneHeading(
+                ToolText.Get("certificateChainHeading", "Certificate chain")), 0, 0);
+            chainPane.Controls.Add(_chainTree, 0, 1);
+
+            TableLayoutPanel detailsPane = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                BackColor = Fluent.Surface,
+                Padding = Padding.Empty,
+                Margin = new Padding(8, 0, 0, 0)
+            };
+            detailsPane.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            detailsPane.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            detailsPane.Controls.Add(CreateInspectorPaneHeading(
+                ToolText.Get("certificateDetailsHeading", "Certificate details")), 0, 0);
+            detailsPane.Controls.Add(detailsInput, 0, 1);
+
+            TableLayoutPanel panes = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
                 ColumnCount = 2,
@@ -621,10 +676,73 @@ namespace Hashing
                 BackColor = Fluent.Surface,
                 Padding = new Padding(2)
             };
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 36));
-            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 64));
-            content.Controls.Add(_certificates, 0, 0);
-            content.Controls.Add(detailsInput, 1, 0);
+            panes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
+            panes.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
+            panes.Controls.Add(chainPane, 0, 0);
+            panes.Controls.Add(detailsPane, 1, 0);
+
+            _healthValidityValue = new Label();
+            _healthTrustValue = new Label();
+            _healthRevocationValue = new Label();
+            _healthDiagnosticsValue = new Label();
+            Control healthSummary = CreateHealthSummaryPanel();
+
+            _timelineRemainingLabel = new Label
+            {
+                Dock = DockStyle.Fill,
+                Font = Fluent.UiSemibold(8.5f),
+                ForeColor = Fluent.TextSecondary,
+                TextAlign = ContentAlignment.MiddleRight,
+                AutoEllipsis = true
+            };
+            _timelineFromLabel = new Label
+            {
+                Dock = DockStyle.Fill,
+                Font = Fluent.Ui(8f),
+                ForeColor = Fluent.TextSecondary,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true
+            };
+            _timelineToLabel = new Label
+            {
+                Dock = DockStyle.Fill,
+                Font = Fluent.Ui(8f),
+                ForeColor = Fluent.TextSecondary,
+                TextAlign = ContentAlignment.MiddleRight,
+                AutoEllipsis = true
+            };
+            _timelineTrack = new Panel
+            {
+                Dock = DockStyle.Fill,
+                Height = 8,
+                BackColor = Fluent.Control,
+                Margin = new Padding(0, 2, 0, 2)
+            };
+            _timelineFill = new Panel
+            {
+                Dock = DockStyle.Left,
+                Width = 0,
+                BackColor = Fluent.Success
+            };
+            _timelineTrack.Controls.Add(_timelineFill);
+            _timelineTrack.SizeChanged += delegate { UpdateValidityTrackWidth(); };
+            Control validityTimeline = CreateValidityTimelinePanel();
+
+            TableLayoutPanel content = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 3,
+                BackColor = Fluent.Surface,
+                Padding = new Padding(2)
+            };
+            content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            content.RowStyles.Add(new RowStyle(SizeType.Absolute, 82));
+            content.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+            content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            content.Controls.Add(healthSummary, 0, 0);
+            content.Controls.Add(validityTimeline, 0, 1);
+            content.Controls.Add(panes, 0, 2);
 
             Card card = ToolFormChrome.CreateCard();
             card.Controls.Add(content);
@@ -634,46 +752,762 @@ namespace Hashing
             ModernButton close = ToolFormChrome.CreateButton(
                 ToolText.Get("button7", "OK"), Fluent.Glyphs.Checkmark,
                 ButtonVariant.Primary, DialogResult.OK, 112);
+            _copyFingerprintButton = ToolFormChrome.CreateButton(
+                ToolText.Get("certificateCopyFingerprint", "Copy SHA-256 fingerprint"), Fluent.Glyphs.Copy,
+                ButtonVariant.Secondary, DialogResult.None, 224);
+            _exportCertificateButton = ToolFormChrome.CreateButton(
+                ToolText.Get("certificateExportSelected", "Export certificate..."), Fluent.Glyphs.Download,
+                ButtonVariant.Secondary, DialogResult.None, 168);
+            _exportChainButton = ToolFormChrome.CreateButton(
+                ToolText.Get("certificateExportChain", "Export chain..."), Fluent.Glyphs.Download,
+                ButtonVariant.Secondary, DialogResult.None, 156);
+            _copyAllDetailsButton = ToolFormChrome.CreateButton(
+                ToolText.Get("certificateCopyAllDetails", "Copy all details"), Fluent.Glyphs.Copy,
+                ButtonVariant.Secondary, DialogResult.None, 160);
+            _copyFingerprintButton.Enabled = false;
+            _copyAllDetailsButton.Enabled = false;
+            _exportCertificateButton.Enabled = false;
+            _exportChainButton.Enabled = false;
+            _copyFingerprintButton.Click += CopyFingerprint_Click;
+            _copyAllDetailsButton.Click += CopyAllDetails_Click;
+            _exportCertificateButton.Click += ExportCertificate_Click;
+            _exportChainButton.Click += ExportChain_Click;
+
             Controls.Add(body);
-            Controls.Add(ToolFormChrome.CreateFooter(close));
+            Controls.Add(ToolFormChrome.CreateFooter(close, _exportChainButton, _exportCertificateButton, _copyFingerprintButton, _copyAllDetailsButton));
             Controls.Add(ToolFormChrome.CreateHeader(Text,
                 ToolText.Get("certificateInspectorSubtitle", "Inspect certificate identity, validity, usage and key details.")));
             AcceptButton = close;
 
-            foreach (CertificateInspectionResult result in _results)
+            PopulateCertificateTree();
+            Options.ApplyTheme(this);
+
+            if (_chainTree.Nodes.Count > 0)
             {
-                string label = string.IsNullOrWhiteSpace(result.Error)
-                    ? result.Subject
-                    : Path.GetFileName(result.SourcePath) + " — " + ToolText.Get("certificateLoadError", "Load error");
-                _certificates.Items.Add(label ?? result.SourcePath);
+                MoonTreeNode firstCertificate = _chainTree.Nodes[0];
+                MoonTreeNode initialSelection = firstCertificate.Nodes.Count > 0
+                    ? firstCertificate.Nodes[0]
+                    : firstCertificate;
+                _chainTree.SelectedNode = initialSelection;
+                ShowNodeDetails(initialSelection);
+            }
+            else
+            {
+                UpdateHealthSummary(null);
+                UpdateValidityTimeline(null);
+            }
+        }
+
+        private Control CreateHealthSummaryPanel()
+        {
+            TableLayoutPanel summary = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 2,
+                BackColor = Fluent.Surface,
+                Padding = new Padding(0, 0, 0, 5),
+                Margin = Padding.Empty
+            };
+            summary.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            summary.RowStyles.Add(new RowStyle(SizeType.Absolute, 21));
+            summary.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            Label heading = CreateInspectorPaneHeading(ToolText.Get("certificateHealthHeading", "Certificate health"));
+            heading.Font = Fluent.UiSemibold(10f);
+            summary.Controls.Add(heading, 0, 0);
+
+            TableLayoutPanel cells = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 4,
+                RowCount = 1,
+                BackColor = Fluent.Surface,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty
+            };
+            for (int i = 0; i < 4; i++)
+                cells.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+
+            cells.Controls.Add(CreateHealthCard(ToolText.Get("certificateHealthValidity", "Validity"), _healthValidityValue), 0, 0);
+            cells.Controls.Add(CreateHealthCard(ToolText.Get("certificateHealthTrust", "Chain trust"), _healthTrustValue), 1, 0);
+            cells.Controls.Add(CreateHealthCard(ToolText.Get("certificateHealthRevocation", "Revocation"), _healthRevocationValue), 2, 0);
+            cells.Controls.Add(CreateHealthCard(ToolText.Get("certificateHealthDiagnostics", "Diagnostics"), _healthDiagnosticsValue), 3, 0);
+            summary.Controls.Add(cells, 0, 1);
+            return summary;
+        }
+
+        private static Card CreateHealthCard(string title, Label value)
+        {
+            Card card = new Card
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(9, 5, 8, 4),
+                Margin = new Padding(0, 0, 8, 0),
+                Radius = 7,
+                BackColor = Fluent.Surface,
+                BorderColor = Fluent.Border
+            };
+            Label caption = new Label
+            {
+                Dock = DockStyle.Top,
+                Height = 16,
+                Text = title,
+                Font = Fluent.Ui(8f),
+                ForeColor = Fluent.TextSecondary,
+                TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true,
+                Margin = Padding.Empty
+            };
+            value.Dock = DockStyle.Fill;
+            value.Font = Fluent.UiSemibold(9.2f);
+            value.ForeColor = Fluent.Text;
+            value.TextAlign = ContentAlignment.MiddleLeft;
+            value.AutoEllipsis = true;
+            value.Margin = Padding.Empty;
+            card.Controls.Add(value);
+            card.Controls.Add(caption);
+            return card;
+        }
+
+        private Control CreateValidityTimelinePanel()
+        {
+            Card card = new Card
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(11, 5, 11, 4),
+                Margin = new Padding(0, 0, 0, 5),
+                Radius = 7,
+                BackColor = Fluent.Surface,
+                BorderColor = Fluent.Border
+            };
+            TableLayoutPanel timeline = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 2,
+                RowCount = 3,
+                BackColor = Fluent.Surface,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty
+            };
+            timeline.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            timeline.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            timeline.RowStyles.Add(new RowStyle(SizeType.Absolute, 17));
+            timeline.RowStyles.Add(new RowStyle(SizeType.Absolute, 12));
+            timeline.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+            Label heading = new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = ToolText.Get("certificateValidityTimeline", "Validity timeline"),
+                Font = Fluent.UiSemibold(9f),
+                ForeColor = Fluent.Text,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty
+            };
+            timeline.Controls.Add(heading, 0, 0);
+            timeline.Controls.Add(_timelineRemainingLabel, 1, 0);
+            timeline.Controls.Add(_timelineTrack, 0, 1);
+            timeline.SetColumnSpan(_timelineTrack, 2);
+            timeline.Controls.Add(_timelineFromLabel, 0, 2);
+            timeline.Controls.Add(_timelineToLabel, 1, 2);
+            card.Controls.Add(timeline);
+            return card;
+        }
+
+        private static Label CreateInspectorPaneHeading(string text)
+        {
+            return new Label
+            {
+                Dock = DockStyle.Fill,
+                Text = text,
+                Font = Fluent.UiSemibold(10.5f),
+                ForeColor = Fluent.Text,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty
+            };
+        }
+
+        private void PopulateCertificateTree()
+        {
+            _chainTree.BeginUpdate();
+            try
+            {
+                for (int i = 0; i < _results.Count; i++)
+                {
+                    CertificateInspectionResult result = _results[i];
+                    if (result == null)
+                        continue;
+
+                    string subject = string.IsNullOrWhiteSpace(result.Subject)
+                        ? Path.GetFileName(result.SourcePath)
+                        : result.Subject;
+                    string trustLabel = string.IsNullOrWhiteSpace(result.Error)
+                        ? result.GetTrustStatusText()
+                        : ToolText.Get("certificateTrustUnknown", "Unknown");
+                    string certificateLabel = "[" + trustLabel + "] " +
+                        ToolText.Get("certificateChainCertificate", "Certificate") + " " +
+                        (i + 1).ToString() + " — " + subject;
+                    MoonTreeNode certificateNode = _chainTree.Nodes.Add(certificateLabel);
+                    certificateNode.Tag = result;
+                    certificateNode.ForeColor = string.IsNullOrWhiteSpace(result.Error)
+                        ? GetTrustStatusColor(result)
+                        : Fluent.Danger;
+
+                    if (!string.IsNullOrWhiteSpace(result.Error))
+                    {
+                        MoonTreeNode errorNode = certificateNode.Nodes.Add(
+                            ToolText.Get("certificateLoadError", "Load error") + " — " + result.Error);
+                        errorNode.Tag = result;
+                        errorNode.ForeColor = Fluent.Danger;
+                        certificateNode.Expand();
+                        continue;
+                    }
+
+                    bool hasRoot = false;
+                    IList<CertificateChainElement> elements = result.ChainElements ?? new List<CertificateChainElement>();
+                    foreach (CertificateChainElement element in elements)
+                    {
+                        if (element == null || element.Details == null)
+                            continue;
+
+                        string roleText = GetChainRoleText(element.Role);
+                        string elementSubject = string.IsNullOrWhiteSpace(element.Details.Subject)
+                            ? ToolText.Get("certificateDetailsNotSpecified", "Not specified")
+                            : element.Details.Subject;
+                        MoonTreeNode elementNode = certificateNode.Nodes.Add(roleText + " — " + elementSubject);
+                        elementNode.Tag = element;
+                        elementNode.ForeColor = GetChainElementColor(element.Details);
+
+                        if (element.Role == CertificateChainElementRole.Root ||
+                            element.Role == CertificateChainElementRole.LeafRoot)
+                            hasRoot = true;
+                    }
+
+                    if (!hasRoot && certificateNode.Nodes.Count > 0)
+                    {
+                        MoonTreeNode rootMissing = certificateNode.Nodes.Add(
+                            ToolText.Get("certificateChainRootMissing", "Root certificate is not included in this chain."));
+                        rootMissing.Tag = null;
+                        rootMissing.ForeColor = Fluent.TextSecondary;
+                    }
+
+                    if (certificateNode.Nodes.Count == 0)
+                    {
+                        MoonTreeNode unavailable = certificateNode.Nodes.Add(
+                            ToolText.Get("certificateChainUnavailable", "Certificate chain details are unavailable."));
+                        unavailable.Tag = null;
+                        unavailable.ForeColor = Fluent.TextSecondary;
+                    }
+
+                    certificateNode.Expand();
+                }
+            }
+            finally
+            {
+                _chainTree.EndUpdate();
+            }
+        }
+
+        private static string GetChainRoleText(CertificateChainElementRole role)
+        {
+            switch (role)
+            {
+                case CertificateChainElementRole.Leaf:
+                    return ToolText.Get("certificateChainLeaf", "Leaf certificate");
+                case CertificateChainElementRole.Intermediate:
+                    return ToolText.Get("certificateChainIntermediate", "Intermediate CA");
+                case CertificateChainElementRole.Root:
+                    return ToolText.Get("certificateChainRoot", "Root CA");
+                case CertificateChainElementRole.LeafRoot:
+                    return ToolText.Get("certificateChainLeafRoot", "Leaf / self-signed root");
+                default:
+                    return ToolText.Get("certificateChainLeaf", "Leaf certificate");
+            }
+        }
+
+        private static Color GetTrustStatusColor(CertificateInspectionResult result)
+        {
+            if (result == null || !result.ChainTrustKnown)
+                return Fluent.TextSecondary;
+            if (!result.ChainTrusted || !result.IsTimeValid || result.RevocationStatus == CertificateRevocationStatus.Revoked)
+                return Fluent.Danger;
+            if (result.Diagnostics != null && result.Diagnostics.Any(diagnostic => diagnostic.Severity == CertificateDiagnosticSeverity.Warning))
+                return Fluent.Warning;
+            return Fluent.Success;
+        }
+
+        private static Color GetChainElementColor(CertificateInspectionResult details)
+        {
+            if (details == null)
+                return Fluent.TextSecondary;
+
+            if (details.Diagnostics != null && details.Diagnostics.Any(diagnostic => diagnostic.Severity == CertificateDiagnosticSeverity.Critical))
+                return Fluent.Danger;
+            if (details.Diagnostics != null && details.Diagnostics.Any(diagnostic => diagnostic.Severity == CertificateDiagnosticSeverity.Warning))
+                return Fluent.Warning;
+            if (!details.ChainTrustKnown)
+                return Fluent.TextSecondary;
+            return Fluent.Success;
+        }
+
+        private void ChainTree_NodeMouseClick(object sender, MoonTreeNodeMouseEventArgs e)
+        {
+            ShowNodeDetails(e.Node);
+        }
+
+        private void ChainTree_KeyUp(object sender, KeyEventArgs e)
+        {
+            ShowNodeDetails(_chainTree.SelectedNode);
+        }
+
+        private void ShowNodeDetails(MoonTreeNode node)
+        {
+            if (node == null)
+            {
+                _selectedCertificateResult = null;
+                _selectedChainResult = null;
+                _details.Clear();
+                UpdateSelectionActions(null);
+                UpdateHealthSummary(null);
+                UpdateValidityTimeline(null);
+                return;
             }
 
-            Options.ApplyTheme(this);
-            if (_certificates.Items.Count > 0)
-                _certificates.SelectedIndex = 0;
+            CertificateChainElement element = node.Tag as CertificateChainElement;
+            CertificateInspectionResult result = element != null
+                ? element.Details
+                : node.Tag as CertificateInspectionResult;
+            _selectedCertificateResult = result;
+            _selectedChainResult = element != null && element.OwnerResult != null
+                ? element.OwnerResult
+                : node.Tag as CertificateInspectionResult;
+
+            _details.Text = result != null
+                ? result.GetDetails()
+                : node.Text;
+            UpdateSelectionActions(result);
+            UpdateHealthSummary(result);
+            UpdateValidityTimeline(result);
         }
 
-        private void Certificates_SelectedIndexChanged(object sender, EventArgs e)
+        private void UpdateSelectionActions(CertificateInspectionResult result)
         {
-            int index = _certificates.SelectedIndex;
-            if (index >= 0 && index < _results.Count)
-                _details.Text = _results[index].GetDetails();
+            bool hasCertificate = result != null && result.EncodedCertificate != null && result.EncodedCertificate.Length > 0;
+            _copyFingerprintButton.Enabled = hasCertificate && !string.IsNullOrWhiteSpace(result.Sha256Fingerprint);
+            _copyAllDetailsButton.Enabled = !string.IsNullOrWhiteSpace(_details.Text);
+            _exportCertificateButton.Enabled = hasCertificate;
+
+            CertificateInspectionResult chainOwner = GetSelectedChainResult();
+            _exportChainButton.Enabled = chainOwner != null && chainOwner.ChainElements != null &&
+                chainOwner.ChainElements.Any(item => item != null && item.Details != null &&
+                    item.Details.EncodedCertificate != null && item.Details.EncodedCertificate.Length > 0);
         }
+
+        private void UpdateHealthSummary(CertificateInspectionResult result)
+        {
+            if (result == null || !string.IsNullOrWhiteSpace(result.Error))
+            {
+                SetHealthValue(_healthValidityValue, ToolText.Get("certificateHealthUnknown", "Unavailable"), Fluent.TextSecondary);
+                SetHealthValue(_healthTrustValue, ToolText.Get("certificateHealthUnknown", "Unknown"), Fluent.TextSecondary);
+                SetHealthValue(_healthRevocationValue, ToolText.Get("certificateHealthUnknown", "Unknown"), Fluent.TextSecondary);
+                SetHealthValue(_healthDiagnosticsValue, ToolText.Get("certificateHealthUnknown", "Unavailable"), Fluent.TextSecondary);
+                return;
+            }
+
+            DateTime now = DateTime.Now;
+            if (now < result.ValidFromDate)
+                SetHealthValue(_healthValidityValue, ToolText.Get("certificateHealthNotYetValid", "Not yet valid"), Fluent.Warning);
+            else if (now > result.ValidToDate)
+                SetHealthValue(_healthValidityValue, ToolText.Get("certificateHealthExpired", "Expired"), Fluent.Danger);
+            else
+                SetHealthValue(_healthValidityValue, ToolText.Get("certificateHealthValid", "Valid"), Fluent.Success);
+
+            if (!result.ChainTrustKnown)
+                SetHealthValue(_healthTrustValue, ToolText.Get("certificateHealthUnknown", "Unknown"), Fluent.TextSecondary);
+            else if (result.ChainTrusted)
+                SetHealthValue(_healthTrustValue, ToolText.Get("certificateHealthTrusted", "Trusted"), Fluent.Success);
+            else
+                SetHealthValue(_healthTrustValue, ToolText.Get("certificateHealthUntrusted", "Untrusted"), Fluent.Danger);
+
+            switch (result.RevocationStatus)
+            {
+                case CertificateRevocationStatus.Good:
+                    SetHealthValue(_healthRevocationValue, ToolText.Get("certificateHealthNoRevocationReported", "No revocation reported"), Fluent.Success);
+                    break;
+                case CertificateRevocationStatus.Revoked:
+                    SetHealthValue(_healthRevocationValue, ToolText.Get("certificateHealthRevoked", "Revoked"), Fluent.Danger);
+                    break;
+                case CertificateRevocationStatus.Unavailable:
+                case CertificateRevocationStatus.Error:
+                    SetHealthValue(_healthRevocationValue, ToolText.Get("certificateHealthUnavailable", "Unavailable"), Fluent.Warning);
+                    break;
+                default:
+                    SetHealthValue(_healthRevocationValue, ToolText.Get("certificateHealthNotChecked", "Not checked"), Fluent.TextSecondary);
+                    break;
+            }
+
+            int critical = result.Diagnostics == null ? 0 : result.Diagnostics.Count(item => item.Severity == CertificateDiagnosticSeverity.Critical);
+            int warnings = result.Diagnostics == null ? 0 : result.Diagnostics.Count(item => item.Severity == CertificateDiagnosticSeverity.Warning);
+            if (critical == 0 && warnings == 0)
+                SetHealthValue(_healthDiagnosticsValue, ToolText.Get("certificateHealthNoIssues", "No issues detected"), Fluent.Success);
+            else
+            {
+                string summary = string.Format(CultureInfo.CurrentCulture,
+                    ToolText.Get("certificateHealthDiagnosticSummary", "{0} critical · {1} warnings"), critical, warnings);
+                SetHealthValue(_healthDiagnosticsValue, summary,
+                    critical > 0 ? Fluent.Danger : Fluent.Warning);
+            }
+        }
+
+        private static void SetHealthValue(Label label, string value, Color color)
+        {
+            label.Text = value ?? string.Empty;
+            label.ForeColor = color;
+        }
+
+        private void UpdateValidityTimeline(CertificateInspectionResult result)
+        {
+            if (result == null || !string.IsNullOrWhiteSpace(result.Error) ||
+                result.ValidFromDate == DateTime.MinValue || result.ValidToDate == DateTime.MinValue ||
+                result.ValidToDate <= result.ValidFromDate)
+            {
+                _timelineFromLabel.Text = ToolText.Get("certificateValidityNotAvailable", "Validity dates unavailable");
+                _timelineToLabel.Text = string.Empty;
+                _timelineRemainingLabel.Text = ToolText.Get("certificateValidityNotAvailable", "Not available");
+                _timelineProgress = 0;
+                _timelineColor = Fluent.TextSecondary;
+                UpdateValidityTrackWidth();
+                return;
+            }
+
+            DateTime now = DateTime.Now;
+            TimeSpan total = result.ValidToDate - result.ValidFromDate;
+            TimeSpan elapsed = now - result.ValidFromDate;
+            _timelineProgress = Math.Max(0d, Math.Min(1d, elapsed.TotalSeconds / total.TotalSeconds));
+            _timelineFromLabel.Text = ToolText.Get("certificateValidityNotBefore", "Not before") + ": " +
+                result.ValidFromDate.ToString("d", CultureInfo.CurrentCulture);
+            _timelineToLabel.Text = ToolText.Get("certificateValidityNotAfter", "Not after") + ": " +
+                result.ValidToDate.ToString("d", CultureInfo.CurrentCulture);
+
+            if (now < result.ValidFromDate)
+            {
+                int days = Math.Max(1, (int)Math.Ceiling((result.ValidFromDate - now).TotalDays));
+                _timelineRemainingLabel.Text = string.Format(CultureInfo.CurrentCulture,
+                    ToolText.Get("certificateValidityStartsIn", "Starts in {0} days"), days);
+                _timelineColor = Fluent.Warning;
+            }
+            else if (now > result.ValidToDate)
+            {
+                int days = Math.Max(1, (int)Math.Ceiling((now - result.ValidToDate).TotalDays));
+                _timelineRemainingLabel.Text = string.Format(CultureInfo.CurrentCulture,
+                    ToolText.Get("certificateValidityExpiredDays", "Expired {0} days ago"), days);
+                _timelineColor = Fluent.Danger;
+            }
+            else
+            {
+                int days = Math.Max(0, (int)Math.Ceiling((result.ValidToDate - now).TotalDays));
+                _timelineRemainingLabel.Text = string.Format(CultureInfo.CurrentCulture,
+                    ToolText.Get("certificateValidityDaysRemaining", "{0} days remaining"), days);
+                _timelineColor = Fluent.Success;
+            }
+            UpdateValidityTrackWidth();
+        }
+
+        private void UpdateValidityTrackWidth()
+        {
+            if (_timelineTrack == null || _timelineFill == null)
+                return;
+
+            int width = (int)Math.Round(_timelineTrack.ClientSize.Width * _timelineProgress);
+            _timelineFill.Width = Math.Max(0, Math.Min(_timelineTrack.ClientSize.Width, width));
+            _timelineFill.Height = _timelineTrack.ClientSize.Height;
+            _timelineFill.BackColor = _timelineColor;
+        }
+
+        private CertificateInspectionResult GetSelectedCertificateDetails()
+        {
+            return _selectedCertificateResult;
+        }
+
+        private CertificateInspectionResult GetSelectedChainResult()
+        {
+            return _selectedChainResult;
+        }
+
+        private void CopyFingerprint_Click(object sender, EventArgs e)
+        {
+            CertificateInspectionResult selected = GetSelectedCertificateDetails();
+            if (selected == null || string.IsNullOrWhiteSpace(selected.Sha256Fingerprint))
+                return;
+
+            string fingerprint = new string((selected.Sha256Fingerprint ?? string.Empty)
+                .Where(Uri.IsHexDigit).ToArray()).ToUpperInvariant();
+            if (fingerprint.Length == 0)
+                return;
+
+            try
+            {
+                Clipboard.SetText(fingerprint);
+            }
+            catch (Exception ex)
+            {
+                FluentMessageBox.Show(this,
+                    ToolText.Get("certificateCopyFailed", "Could not copy fingerprint: ") + ex.Message,
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void CopyAllDetails_Click(object sender, EventArgs e)
+        {
+            string details = _details.Text;
+            if (string.IsNullOrWhiteSpace(details))
+                return;
+
+            try
+            {
+                Clipboard.SetText(details);
+            }
+            catch (Exception ex)
+            {
+                FluentMessageBox.Show(this,
+                    ToolText.Get("certificateCopyDetailsFailed", "Could not copy certificate details: ") + ex.Message,
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void ExportCertificate_Click(object sender, EventArgs e)
+        {
+            CertificateInspectionResult selected = GetSelectedCertificateDetails();
+            if (selected == null || selected.EncodedCertificate == null || selected.EncodedCertificate.Length == 0)
+                return;
+
+            string fingerprint = new string((selected.Sha256Fingerprint ?? string.Empty)
+                .Where(Uri.IsHexDigit).ToArray());
+            string defaultName = fingerprint.Length >= 12
+                ? "certificate-" + fingerprint.Substring(0, 12) + ".cer"
+                : "certificate.cer";
+
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = ToolText.Get("certificateExportTitle", "Export certificate");
+                dialog.Filter = ToolText.Get("certificateExportCerFilter", "DER certificate (*.cer)|*.cer") + "|" +
+                    ToolText.Get("certificateExportPemFilter", "PEM certificate (*.pem)|*.pem");
+                dialog.FilterIndex = 1;
+                dialog.DefaultExt = "cer";
+                dialog.AddExtension = true;
+                dialog.OverwritePrompt = true;
+                dialog.FileName = defaultName;
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                try
+                {
+                    bool pemOutput = dialog.FilterIndex == 2 ||
+                        string.Equals(Path.GetExtension(dialog.FileName), ".pem", StringComparison.OrdinalIgnoreCase);
+                    string expectedExtension = pemOutput ? ".pem" : ".cer";
+                    string outputPath = string.Equals(Path.GetExtension(dialog.FileName), expectedExtension, StringComparison.OrdinalIgnoreCase)
+                        ? dialog.FileName
+                        : Path.ChangeExtension(dialog.FileName, expectedExtension);
+
+                    if (!string.Equals(outputPath, dialog.FileName, StringComparison.OrdinalIgnoreCase) && File.Exists(outputPath))
+                    {
+                        DialogResult overwrite = FluentMessageBox.Show(this,
+                            ToolText.Get("certificateExportOverwrite", "The selected output file already exists. Overwrite it?") +
+                                Environment.NewLine + outputPath,
+                            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                        if (overwrite != DialogResult.Yes)
+                            return;
+                    }
+
+                    if (pemOutput)
+                    {
+                        string pem = FormatPemCertificate(selected.EncodedCertificate);
+                        File.WriteAllText(outputPath, pem, Encoding.ASCII);
+                    }
+                    else
+                    {
+                        File.WriteAllBytes(outputPath, selected.EncodedCertificate);
+                    }
+
+                    FluentMessageBox.Show(this,
+                        ToolText.Get("certificateExportSucceeded", "Certificate exported successfully.") + Environment.NewLine + outputPath,
+                        Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    FluentMessageBox.Show(this,
+                        ToolText.Get("certificateExportFailed", "Could not export certificate: ") + ex.Message,
+                        Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private void ExportChain_Click(object sender, EventArgs e)
+        {
+            CertificateInspectionResult owner = GetSelectedChainResult();
+            if (owner == null)
+                return;
+
+            List<byte[]> encodedCertificates = new List<byte[]>();
+            HashSet<string> fingerprints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool rootIncluded = false;
+            foreach (CertificateChainElement element in owner.ChainElements ?? new List<CertificateChainElement>())
+            {
+                if (element == null || element.Details == null || element.Details.EncodedCertificate == null ||
+                    element.Details.EncodedCertificate.Length == 0)
+                    continue;
+
+                string fingerprint = element.Details.Sha256Fingerprint ?? string.Empty;
+                if (fingerprint.Length == 0 || fingerprints.Add(fingerprint))
+                    encodedCertificates.Add(element.Details.EncodedCertificate);
+
+                if (element.Role == CertificateChainElementRole.Root || element.Role == CertificateChainElementRole.LeafRoot)
+                    rootIncluded = true;
+            }
+
+            if (encodedCertificates.Count == 0 && owner.EncodedCertificate != null && owner.EncodedCertificate.Length > 0)
+                encodedCertificates.Add(owner.EncodedCertificate);
+
+            if (encodedCertificates.Count == 0)
+            {
+                FluentMessageBox.Show(this,
+                    ToolText.Get("certificateExportChainEmpty", "No certificates are available to export from this chain."),
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            string fingerprintPrefix = new string((owner.Sha256Fingerprint ?? string.Empty)
+                .Where(Uri.IsHexDigit).ToArray());
+            string defaultName = fingerprintPrefix.Length >= 12
+                ? "certificate-chain-" + fingerprintPrefix.Substring(0, 12) + ".pem"
+                : "certificate-chain.pem";
+
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = ToolText.Get("certificateExportChainTitle", "Export certificate chain");
+                dialog.Filter = ToolText.Get("certificateExportChainPemFilter", "PEM bundle (*.pem)|*.pem") + "|" +
+                    ToolText.Get("certificateExportChainP7bFilter", "PKCS #7 bundle (*.p7b)|*.p7b");
+                dialog.FilterIndex = 1;
+                dialog.DefaultExt = "pem";
+                dialog.AddExtension = true;
+                dialog.OverwritePrompt = true;
+                dialog.FileName = defaultName;
+                if (dialog.ShowDialog(this) != DialogResult.OK)
+                    return;
+
+                try
+                {
+                    bool pkcs7Output = dialog.FilterIndex == 2 ||
+                        string.Equals(Path.GetExtension(dialog.FileName), ".p7b", StringComparison.OrdinalIgnoreCase);
+                    string expectedExtension = pkcs7Output ? ".p7b" : ".pem";
+                    string outputPath = string.Equals(Path.GetExtension(dialog.FileName), expectedExtension, StringComparison.OrdinalIgnoreCase)
+                        ? dialog.FileName
+                        : Path.ChangeExtension(dialog.FileName, expectedExtension);
+
+                    if (!string.Equals(outputPath, dialog.FileName, StringComparison.OrdinalIgnoreCase) && File.Exists(outputPath))
+                    {
+                        DialogResult overwrite = FluentMessageBox.Show(this,
+                            ToolText.Get("certificateExportOverwrite", "The selected output file already exists. Overwrite it?") +
+                                Environment.NewLine + outputPath,
+                            Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                        if (overwrite != DialogResult.Yes)
+                            return;
+                    }
+
+                    if (pkcs7Output)
+                    {
+                        byte[] pkcs7 = ExportPkcs7(encodedCertificates);
+                        File.WriteAllBytes(outputPath, pkcs7);
+                    }
+                    else
+                    {
+                        StringBuilder pemBundle = new StringBuilder();
+                        foreach (byte[] encodedCertificate in encodedCertificates)
+                        {
+                            if (pemBundle.Length > 0)
+                                pemBundle.AppendLine();
+                            pemBundle.Append(FormatPemCertificate(encodedCertificate));
+                        }
+                        File.WriteAllText(outputPath, pemBundle.ToString(), Encoding.ASCII);
+                    }
+
+                    string message = ToolText.Get("certificateExportChainSucceeded", "Certificate chain exported successfully.") +
+                        Environment.NewLine + outputPath;
+                    if (!rootIncluded)
+                        message += Environment.NewLine + ToolText.Get("certificateExportChainRootMissing", "The root certificate was not present in the available chain and was not included.");
+                    FluentMessageBox.Show(this, message, Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                catch (Exception ex)
+                {
+                    FluentMessageBox.Show(this,
+                        ToolText.Get("certificateExportChainFailed", "Could not export certificate chain: ") + ex.Message,
+                        Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+        }
+
+        private static byte[] ExportPkcs7(IList<byte[]> encodedCertificates)
+        {
+            X509Certificate2Collection collection = new X509Certificate2Collection();
+            List<X509Certificate2> certificatesToDispose = new List<X509Certificate2>();
+            try
+            {
+                foreach (byte[] encodedCertificate in encodedCertificates)
+                {
+                    if (encodedCertificate == null || encodedCertificate.Length == 0)
+                        continue;
+                    X509Certificate2 certificate = new X509Certificate2(encodedCertificate);
+                    certificatesToDispose.Add(certificate);
+                    collection.Add(certificate);
+                }
+
+                byte[] exported = collection.Export(X509ContentType.Pkcs7);
+                if (exported == null || exported.Length == 0)
+                    throw new CryptographicException("The certificate collection could not be exported as PKCS #7.");
+                return exported;
+            }
+            finally
+            {
+                foreach (X509Certificate2 certificate in certificatesToDispose)
+                    certificate.Dispose();
+            }
+        }
+
+        private static string FormatPemCertificate(byte[] encodedCertificate)
+        {
+            string base64 = Convert.ToBase64String(encodedCertificate);
+            StringBuilder pem = new StringBuilder(base64.Length + 64);
+            pem.AppendLine("-----BEGIN CERTIFICATE-----");
+            for (int offset = 0; offset < base64.Length; offset += 64)
+                pem.AppendLine(base64.Substring(offset, Math.Min(64, base64.Length - offset)));
+            pem.AppendLine("-----END CERTIFICATE-----");
+            return pem.ToString();
+        }
+
     }
 
     internal sealed class PasswordPromptForm : Form
     {
         private readonly FluentTextBox _password;
+        private readonly string[] _pfxPaths;
+        private readonly Label _validationError;
+
         internal string Password { get { return _password.Text; } }
 
-        internal PasswordPromptForm()
+        internal PasswordPromptForm(IEnumerable<string> pfxPaths)
         {
+            _pfxPaths = (pfxPaths ?? Enumerable.Empty<string>())
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
             Text = ToolText.Get("certificatePasswordTitle", "Certificate password");
             FormBorderStyle = FormBorderStyle.FixedDialog;
             ShowInTaskbar = false;
             MinimizeBox = false;
             MaximizeBox = false;
-            ToolFormChrome.Configure(this, new Size(560, 330), new Size(560, 330));
+            ToolFormChrome.Configure(this, new Size(560, 350), new Size(560, 350));
 
             Label label = new Label
             {
@@ -681,7 +1515,8 @@ namespace Hashing
                 Height = 32,
                 Text = ToolText.Get("certificatePasswordPrompt", "Enter the PFX/P12 password:"),
                 Tag = "secondary",
-                TextAlign = ContentAlignment.MiddleLeft
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = Padding.Empty
             };
             _password = new FluentTextBox
             {
@@ -692,20 +1527,36 @@ namespace Hashing
             passwordInput.Dock = DockStyle.Fill;
             passwordInput.Margin = new Padding(0, 4, 0, 4);
 
+            _validationError = new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(486, 0),
+                Font = Fluent.Ui(9f),
+                ForeColor = Fluent.Danger,
+                TextAlign = ContentAlignment.TopLeft,
+                Margin = new Padding(0, 4, 0, 0),
+                Visible = false
+            };
+
             TableLayoutPanel fields = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 78,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 ColumnCount = 1,
-                RowCount = 2,
+                RowCount = 3,
                 Padding = Padding.Empty,
                 BackColor = Fluent.Surface
             };
+            fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
             fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-            label.Margin = new Padding(0);
+            fields.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             fields.Controls.Add(label, 0, 0);
             fields.Controls.Add(passwordInput, 0, 1);
+            fields.Controls.Add(_validationError, 0, 2);
+            _password.TextChanged += Password_TextChanged;
+
             Card card = ToolFormChrome.CreateCard();
             card.Controls.Add(fields);
             Panel body = ToolFormChrome.CreateBodyHost();
@@ -713,7 +1564,8 @@ namespace Hashing
 
             ModernButton ok = ToolFormChrome.CreateButton(
                 ToolText.Get("button7", "OK"), Fluent.Glyphs.Checkmark,
-                ButtonVariant.Primary, DialogResult.OK, 104);
+                ButtonVariant.Primary, DialogResult.None, 104);
+            ok.Click += Ok_Click;
             ModernButton cancel = ToolFormChrome.CreateButton(
                 ToolText.Get("btnCancelHashing", "Cancel"), Fluent.Glyphs.Cancel,
                 ButtonVariant.Secondary, DialogResult.Cancel, 112);
@@ -724,6 +1576,38 @@ namespace Hashing
             AcceptButton = ok;
             CancelButton = cancel;
             Options.ApplyTheme(this);
+            _validationError.ForeColor = Fluent.Danger;
+        }
+
+        private void Ok_Click(object sender, EventArgs e)
+        {
+            _validationError.Visible = false;
+            _validationError.Text = string.Empty;
+
+            foreach (string path in _pfxPaths)
+            {
+                string error;
+                if (!CertificateService.TryValidatePfxPassword(path, Password, out error))
+                {
+                    _validationError.Text = error;
+                    _validationError.Visible = true;
+                    _password.Focus();
+                    _password.SelectAll();
+                    return;
+                }
+            }
+
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        private void Password_TextChanged(object sender, EventArgs e)
+        {
+            if (!_validationError.Visible)
+                return;
+
+            _validationError.Visible = false;
+            _validationError.Text = string.Empty;
         }
     }
 

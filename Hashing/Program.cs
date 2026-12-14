@@ -18,7 +18,7 @@ namespace Hashing
 
         // Enter current version here
         internal readonly static int Major = 4;
-        internal readonly static int Minor = 4;
+        internal readonly static int Minor = 5;
 
         /* END OF VERSION PROPERTIES */
 
@@ -37,8 +37,9 @@ namespace Hashing
         {
             args = WaitForPreviousProcessExit(args);
 
-            // Register and load embedded dependencies before either entry point runs.
-            // The console commands use the same executable and hashing engine as the GUI.
+            // Register the resolver first, then preload every packaged dependency before
+            // either the GUI or CLI entry point starts. This keeps runtime behavior
+            // deterministic and exposes missing release dependencies immediately.
             AppDomain.CurrentDomain.AssemblyResolve += new ResolveEventHandler(CurrentDomain_AssemblyResolve);
             LoadEmbeddedAssemblies();
 
@@ -89,14 +90,14 @@ namespace Hashing
                 {
                     if (_notRunning)
                     {
-                        Application.Run(new MainForm(startupFiles.ToArray(), calculateFromShell, true));
+                        RunApplication(new MainForm(startupFiles.ToArray(), calculateFromShell, true));
                     }
                     else if (calculateFromShell && startupFiles.Count > 0)
                     {
                         if (ShellRequestPipe.TrySend(startupFiles.ToArray()))
                             return;
 
-                        Application.Run(new MainForm(startupFiles.ToArray(), true, false));
+                        RunApplication(new MainForm(startupFiles.ToArray(), true, false));
                     }
                     else
                     {
@@ -106,7 +107,7 @@ namespace Hashing
             }
             else
             {
-                Application.Run(new MainForm(startupFiles.ToArray(), calculateFromShell, false));
+                RunApplication(new MainForm(startupFiles.ToArray(), calculateFromShell, false));
             }
         }
 
@@ -140,17 +141,24 @@ namespace Hashing
 
         private static void LoadEmbeddedAssemblies()
         {
-            // Load xxHash3's dependencies first. These resources are optional during
-            // development, but all five DLLs must be present for a portable Release build.
-            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Runtime.CompilerServices.Unsafe.dll", "System.Runtime.CompilerServices.Unsafe.dll");
-            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Numerics.Vectors.dll", "System.Numerics.Vectors.dll");
-            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Buffers.dll", "System.Buffers.dll");
-            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.Memory.dll", "System.Memory.dll");
-            EmbeddedAssembly.LoadIfPresent("Hashing.EmbeddedDlls.System.IO.Hashing.dll", "System.IO.Hashing.dll");
+            EmbeddedAssembly.LoadAll();
+        }
 
-            // Core dependencies are required by both the GUI and CLI.
-            EmbeddedAssembly.Load("Hashing.EmbeddedDlls.Newtonsoft.Json.dll", "Newtonsoft.Json.dll");
-            EmbeddedAssembly.Load("Hashing.EmbeddedDlls.Crc32.NET.dll", "Crc32.NET.dll");
+        private static void RunApplication(MainForm mainForm)
+        {
+            try
+            {
+                Application.Run(mainForm);
+            }
+            finally
+            {
+                // Ensure the form releases its controls before their shared GDI+ resources
+                // are disposed, including when the message loop exits programmatically.
+                if (mainForm != null && !mainForm.IsDisposed)
+                    mainForm.Dispose();
+
+                Fluent.DisposeCaches();
+            }
         }
 
         static Assembly CurrentDomain_AssemblyResolve(object sender, ResolveEventArgs args)

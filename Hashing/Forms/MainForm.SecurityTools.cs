@@ -417,11 +417,14 @@ namespace Hashing
                     return;
 
                 string password = null;
-                if (dialog.FileNames.Any(file =>
-                    string.Equals(Path.GetExtension(file), ".pfx", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(Path.GetExtension(file), ".p12", StringComparison.OrdinalIgnoreCase)))
+                string[] pfxFiles = dialog.FileNames
+                    .Where(file =>
+                        string.Equals(Path.GetExtension(file), ".pfx", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(Path.GetExtension(file), ".p12", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                if (pfxFiles.Length > 0)
                 {
-                    using (PasswordPromptForm prompt = new PasswordPromptForm())
+                    using (PasswordPromptForm prompt = new PasswordPromptForm(pfxFiles))
                     {
                         if (prompt.ShowDialog(this) != DialogResult.OK)
                             return;
